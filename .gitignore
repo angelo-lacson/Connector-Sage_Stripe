@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# never commit secrets — all runtime config comes from AWS Secrets Manager
+.env
+.env.*
+!.env.example
+
+# local scratch
+.DS_Store
+*.log
