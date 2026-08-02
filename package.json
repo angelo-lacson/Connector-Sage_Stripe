@@ -1,0 +1,31 @@
+{
+  "name": "stripe-sage-intacct-connector",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Event-driven connector between Stripe and Sage Intacct",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "parity": "vitest run --reporter=verbose packages/core/test/parity.test.ts",
+    "docs:pdf": "google-chrome --headless --disable-gpu --no-sandbox --no-pdf-header-footer --print-to-pdf=docs/Stripe-Sage-Connector-Plain-Language-Guide.pdf \"file://$PWD/docs/plain-language-guide.html\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.13.0",
+    "@types/node": "^22.8.0",
+    "eslint": "^9.13.0",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.11.0",
+    "vitest": "^2.1.4"
+  }
+}
