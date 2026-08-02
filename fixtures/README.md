@@ -19,6 +19,30 @@ It covers the edge cases that matter:
 
 Totals: Dr `11762.17` / Cr `11762.17`.
 
+## `balance-history-2026-07-25-31.csv`
+
+A Stripe balance-history export, Jul 25–31 2026 (203 rows: 120 ACH `payment`,
+74 card `charge`, 4 paper-check `stripe_fee`, 5 `payout`). **Account provenance
+unconfirmed** — received without an account label; confirm whether it is
+AutoHub's or TotalUptime's before treating its invoice numbering or fee mix as
+representative.
+
+This is the first real sample for the two entries the mapping spec lists as
+out of scope with no sample file (§8): the **activity summary** and the
+**bank payout** JE. What it establishes:
+
+- The `Transfer` column groups each transaction to its `po_*` payout, and the
+  three payouts fully inside the window tie to the penny: sum of member nets
+  equals the payout amount (41,479.67 / 28,600.10 / 36,592.05).
+- Card fees are mostly 2.9% + $0.30 but two rows are 3.4% + $0.30, and one
+  ACH payment carries the 0.8%-capped-$5 fee — fee amounts must be read per
+  row, never derived from a rate.
+- Paper-check `stripe_fee` rows have no invoice reference and net into the
+  payout; their GL treatment (fee account, no AR relief) needs finance
+  confirmation.
+- `Available On` lags `Created` by 2 days (cards) or 4 (ACH) — relevant to
+  batch windowing if any entry keys off availability rather than creation.
+
 ## Still needed
 
 **`dec-week5-full.csv`** — the complete 343-line file. Drop it in and
