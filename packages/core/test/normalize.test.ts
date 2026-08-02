@@ -122,6 +122,7 @@ describe('normalizeStripeInvoice', () => {
     ['non-USD invoice', invoice({ currency: 'eur' }), 'NORM_UNSUPPORTED_CURRENCY'],
     ['non-USD line', invoice({ lines: { data: [{ id: 'il_x', amount: 100, currency: 'cad', price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_UNSUPPORTED_CURRENCY'],
     ['negative line (Q7)', invoice({ lines: { data: [{ id: 'il_x', amount: -95000, currency: 'usd', price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_NEGATIVE_AMOUNT'],
+    ['negative discount entry hidden by a positive sum', invoice({ lines: { data: [{ id: 'il_x', amount: 95000, currency: 'usd', discount_amounts: [{ amount: -500 }, { amount: 600 }], price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_NEGATIVE_AMOUNT'],
     ['non-integer cents', invoice({ lines: { data: [{ id: 'il_x', amount: 950.5, currency: 'usd', price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_INVALID_AMOUNT'],
     ['missing customer', invoice({ customer: '' }), 'NORM_MISSING_FIELD'],
   ])('rejects %s', (_label, inv, code) => {

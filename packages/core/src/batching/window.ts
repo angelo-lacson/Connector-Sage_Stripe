@@ -17,6 +17,10 @@
  *   4, Aug 2026 has 6 — the last being the single day Mon Aug 31, rendered
  *   "Aug 31 to 31". No single-day batch appears in any reference artifact, so
  *   that rendering is a guess to be confirmed the first time one occurs.
+ * - Only the "Dec 29 to 31" description string is evidenced, and the parity
+ *   comparator deliberately ignores DESCRIPTION — so the rendering for other
+ *   shapes (single-digit days: "Dec 1 to 7" vs "Dec 01 to 07") is unverified
+ *   and nothing automated will catch it. Confirm against the next real batch.
  *
  * Callers pass ISO `YYYY-MM-DD` dates. Extracting that date from Stripe's UTC
  * `created` timestamp — including which timezone defines "the day" — is the

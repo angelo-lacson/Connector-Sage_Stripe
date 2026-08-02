@@ -24,6 +24,10 @@
  *   batch has none. They fail loudly here rather than guess at sign handling.
  * - **Q9 (assumed): USD only.** Any other currency is an error.
  *
+ * Zero-amount lines pass through and will emit zero-amount JE lines. No
+ * reference batch contains one, so whether the legacy process skips them (and
+ * whether Intacct accepts them) is unobserved — revisit on first occurrence.
+ *
  * `customer` passes through verbatim — AutoHub's Intacct customer master is
  * keyed on the raw `cus_*` id (spec §2). `customer_name` is carried for the
  * legacy `SERVICE_PROVIDER` column, which finance has since said to drop
@@ -142,8 +146,11 @@ export function normalizeStripeInvoice(
     const where = `${invoice.id}/${line.id}`;
     requireUsd(line.currency, where);
 
-    const discountTotal = (line.discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0);
-    for (const cents of [line.amount, discountTotal]) {
+    // Validate each discount entry, not just the sum — a negative entry offset
+    // by a positive one must not slip past the Q7 guard below.
+    const discountAmounts = (line.discount_amounts ?? []).map((d) => d.amount);
+    const discountTotal = discountAmounts.reduce((sum, d) => sum + d, 0);
+    for (const cents of [line.amount, ...discountAmounts]) {
       if (!Number.isInteger(cents)) {
         throw new NormalizeError('NORM_INVALID_AMOUNT', `${where}: non-integer cents (${String(cents)})`);
       }
