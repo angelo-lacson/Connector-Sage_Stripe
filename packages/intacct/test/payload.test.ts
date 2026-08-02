@@ -1,0 +1,106 @@
+import { buildArInvoiceJournal, LOCATION_AUTOHUB } from '@stripe-sage/core';
+import { describe, expect, it } from 'vitest';
+
+import { PayloadError, toJournalEntryPayload } from '../src/payload.js';
+
+const CTX = {
+  postingDate: '2025-12-31',
+  description: 'JE to Record AR Stripe invoice Dec 29 to 31',
+  locationId: LOCATION_AUTOHUB,
+};
+
+/** Castle Mazda: 950 + 445 = 1395. */
+const LINES = buildArInvoiceJournal(
+  [
+    {
+      stripeInvoiceId: 'in_a',
+      stripeLineId: 'il_1',
+      customerId: 'cus_SH9CoQSncoMm6I',
+      customerName: 'Castle Mazda Downers Grove',
+      itemCode: 'PR-007',
+      invoiceDate: '2025-12-29',
+      grossCents: 139500,
+      discountCents: 44500,
+    },
+  ],
+  CTX,
+);
+
+describe('toJournalEntryPayload', () => {
+  it('maps a batch to one entry with the spec §2 field mapping', () => {
+    const payload = toJournalEntryPayload(LINES);
+    expect(payload).toEqual({
+      glJournal: { id: 'GL-AR' },
+      postingDate: '2025-12-31',
+      description: 'JE to Record AR Stripe invoice Dec 29 to 31',
+      lines: [
+        {
+          glAccount: { id: '11001' },
+          txnType: 'debit',
+          txnAmount: 950,
+          memo: '2025-12-29',
+          dimensions: {
+            location: { id: '200' },
+            customer: { id: 'cus_SH9CoQSncoMm6I' },
+            item: { id: 'PR-007' },
+          },
+        },
+        {
+          glAccount: { id: '23000' },
+          txnType: 'debit',
+          txnAmount: 445,
+          memo: '2025-12-29',
+          dimensions: {
+            location: { id: '200' },
+            customer: { id: 'cus_SH9CoQSncoMm6I' },
+            item: { id: 'PR-007' },
+          },
+        },
+        {
+          glAccount: { id: '23000' },
+          txnType: 'credit',
+          txnAmount: 1395,
+          memo: '2025-12-29',
+          dimensions: {
+            location: { id: '200' },
+            customer: { id: 'cus_SH9CoQSncoMm6I' },
+            item: { id: 'PR-007' },
+          },
+        },
+      ],
+    });
+  });
+
+  it('omits SERVICE_PROVIDER — Q3 says the dimension does not exist here', () => {
+    const json = JSON.stringify(toJournalEntryPayload(LINES));
+    expect(json).not.toContain('Castle Mazda');
+    expect(json).not.toContain('serviceProvider');
+  });
+
+  it('renders awkward cent values exactly', () => {
+    const lines = buildArInvoiceJournal(
+      [
+        {
+          stripeInvoiceId: 'in_b',
+          stripeLineId: 'il_1',
+          customerId: 'cus_x',
+          customerName: 'Walser Nissan Wayzata',
+          itemCode: 'PR-008',
+          invoiceDate: '2025-12-30',
+          grossCents: 100000,
+          discountCents: 13333,
+        },
+      ],
+      CTX,
+    );
+    const amounts = toJournalEntryPayload(lines).lines.map((l) => l.txnAmount);
+    expect(amounts).toEqual([866.67, 133.33, 1000]);
+  });
+
+  it('rejects an empty batch and mixed-batch lines', () => {
+    expect(() => toJournalEntryPayload([])).toThrow(PayloadError);
+
+    const foreign = { ...LINES[0]!, postingDate: '2026-01-31' };
+    expect(() => toJournalEntryPayload([...LINES, foreign])).toThrow(PayloadError);
+  });
+});
