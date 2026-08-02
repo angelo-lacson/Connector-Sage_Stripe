@@ -1,0 +1,14 @@
+{
+  "name": "@stripe-sage/stripe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stripe-facing edge: webhook signature verification and event classification. No Stripe SDK — raw crypto and structural parsing only.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@stripe-sage/core": "*"
+  }
+}
