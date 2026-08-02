@@ -1,0 +1,14 @@
+{
+  "name": "@stripe-sage/intacct",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sage Intacct REST client: journal-entry payload mapping, posting, dry-run. The only package that talks to Intacct.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@stripe-sage/core": "*"
+  }
+}
