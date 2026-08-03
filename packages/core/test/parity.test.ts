@@ -161,6 +161,13 @@ describe('the comparator catches what a balance check cannot', () => {
  *
  * The acceptance totals asserted below were predicted from finance's Dec-2025
  * workings workbook *before* this file arrived, and matched to the cent.
+ *
+ * Because inputs come from the reference file, this test inherits two known
+ * defects in it and still reports 343/343 (see fixtures/README.md): one row
+ * dated a day later than its invoice's UTC created date (Q16), and two
+ * invoices whose item-level discount rounding drifts ±1¢ from the invoice
+ * total (Q15). An end-to-end gate driven from Stripe data should therefore
+ * show 2 diffs against this file — expected, not a regression.
  */
 const FULL = fixture('dec-week5-full.csv');
 describe.skipIf(!existsSync(FULL))('Dec 2025 Week 5 parity — full 343-line batch', () => {
