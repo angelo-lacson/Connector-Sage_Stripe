@@ -44,6 +44,13 @@ export interface StripeInvoice {
   /** Unix seconds. Q1: this is the invoice-date source field. */
   readonly created: number;
   readonly currency: string;
+  /**
+   * Integer cents, pre-discount. Optional: when present together with
+   * `total`, enables the invoice-level consistency check below.
+   */
+  readonly subtotal?: number;
+  /** Integer cents, post-discount. */
+  readonly total?: number;
   readonly lines: { readonly data: readonly StripeInvoiceLine[] };
 }
 
@@ -102,7 +109,8 @@ export type NormalizeErrorCode =
   | 'NORM_NEGATIVE_AMOUNT'
   | 'NORM_INVALID_AMOUNT'
   | 'NORM_MISSING_FIELD'
-  | 'NORM_INVALID_DATE';
+  | 'NORM_INVALID_DATE'
+  | 'NORM_INCONSISTENT_INVOICE';
 
 export class NormalizeError extends Error {
   override readonly name = 'NormalizeError';
@@ -140,6 +148,26 @@ export function normalizeStripeInvoice(
       'NORM_INVALID_DATE',
       `${invoice.id}: invoiceDateOf(${String(invoice.created)}) returned ${JSON.stringify(invoiceDate)}, not YYYY-MM-DD`,
     );
+  }
+
+  // Invoice-level consistency check — finance's own `d` column from the Dec
+  // 2025 workings workbook (`d = Subtotal − Discount − Total`, expected 0).
+  // One real December invoice violates it by $700; deriving gross from such
+  // an invoice silently books the wrong deferred revenue, so mismatches are
+  // routed to review here rather than guessed at. Runs only when the invoice
+  // carries both totals; tax-bearing invoices would need this revisited
+  // (AutoHub's December export has no tax anywhere).
+  if (invoice.subtotal !== undefined && invoice.total !== undefined) {
+    const lineDiscounts = invoice.lines.data.reduce(
+      (sum, line) => sum + (line.discount_amounts ?? []).reduce((s, d) => s + d.amount, 0),
+      0,
+    );
+    if (invoice.subtotal - lineDiscounts !== invoice.total) {
+      throw new NormalizeError(
+        'NORM_INCONSISTENT_INVOICE',
+        `${invoice.id}: subtotal ${String(invoice.subtotal)} − discounts ${String(lineDiscounts)} ≠ total ${String(invoice.total)}`,
+      );
+    }
   }
 
   return invoice.lines.data.map((line) => {

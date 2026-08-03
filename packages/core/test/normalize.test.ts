@@ -135,6 +135,41 @@ describe('normalizeStripeInvoice', () => {
     }
   });
 
+  it('accepts an invoice whose totals reconcile (the workings-workbook d check)', () => {
+    const inv = invoice({ subtotal: 139500, total: 95000 }); // 139500 − 44500 = 95000
+    expect(normalizeStripeInvoice(inv, UTC_CONFIG)).toHaveLength(1);
+  });
+
+  it('rejects the December anomaly shape: subtotal − discounts ≠ total', () => {
+    // Modeled on in_1ScX2UFBnshP8GMFDPYOXYnW: subtotal 800, discount 700, total 800.
+    const inv = invoice({
+      subtotal: 80000,
+      total: 80000,
+      lines: {
+        data: [
+          {
+            id: 'il_1',
+            amount: 80000,
+            currency: 'usd',
+            discount_amounts: [{ amount: 70000 }],
+            price: { id: 'price_castle007', product: 'prod_castle007' },
+          },
+        ],
+      },
+    });
+    try {
+      normalizeStripeInvoice(inv, UTC_CONFIG);
+      expect.unreachable('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(NormalizeError);
+      expect((e as NormalizeError).code).toBe('NORM_INCONSISTENT_INVOICE');
+    }
+  });
+
+  it('skips the consistency check when the invoice carries no totals', () => {
+    expect(normalizeStripeInvoice(invoice(), UTC_CONFIG)).toHaveLength(1);
+  });
+
   it('rejects a bad invoiceDateOf result rather than passing it downstream', () => {
     const bad = { ...UTC_CONFIG, invoiceDateOf: () => '12/29/2025' };
     expect(() => normalizeStripeInvoice(invoice(), bad)).toThrow(NormalizeError);
