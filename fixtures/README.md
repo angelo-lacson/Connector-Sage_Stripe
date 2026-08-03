@@ -74,18 +74,50 @@ from this export (`Date (UTC) ≥ Dec 29`, house account excluded, 90 invoices):
 Dr 11001 `87,000.44` / Dr 23000 `35,971.60` / Cr 23000 `122,972.04`. When the
 343-line file arrives, these are the acceptance numbers.
 
+## `dec-week5-full.csv`
+
+The complete 343-line reference batch, landed 3 Aug 2026. The full-volume gate in
+`packages/core/test/parity.test.ts` is now **live and green: 343/343 lines exact**.
+
+**The totals predicted from the workings workbook matched to the cent** — this file
+was the acceptance test for that analysis and it passed:
+
+| | Predicted (2 Aug, from workbook) | Actual |
+|---|---|---|
+| Dr 11001 net | 87,000.44 | 87,000.44 ✅ |
+| Dr 23000 discount | 35,971.60 | 35,971.60 ✅ |
+| Cr 23000 gross | 122,972.04 | 122,972.04 ✅ |
+
+Structure confirmed across all 343 rows: 118 `(customer, item, memo)` groups —
+85 distinct customers, so a customer may carry several items; 118 net debits, 107
+discount debits, 118 gross credits; **11 zero-discount groups emit two lines, not
+three**; `net + discount == gross` holds for all 118 with no rounding drift;
+28 distinct discount rates from 0% to 53.3% (no global rule); five item codes
+(PR-007 188 rows, PR-003 89, PR-008 39, PR-014 24, PR-002 3); single `DATE`
+12/31/2025 against memos spanning 12/29–12/31; `LOCATION_ID` 200 and journal
+`GL-AR` on every row; `LINE_NO` strictly 1…343.
+
+Two questions moved by this file:
+- **Q4:** `REVERSEDATE`, `REFERENCE_NO` and `DOCUMENT` are empty on **all 343
+  rows** — confirmed for this batch; whether that holds universally still needs
+  finance.
+- **Q6:** the house account `cus_IH9PQvVo0O2Gjq` is **absent from the file**,
+  independently confirming the workbook's exclusion formula.
+
+Note: `SERVICE_PROVIDER` carries a trailing space on the six "Apple Ford White
+Bear Lake " rows. The fixture preserves it byte-for-byte, as the parser does.
+
 ## Still needed
 
-**`dec-week5-full.csv`** — the complete 343-line file. Drop it in and
-`packages/core/test/parity.test.ts` will pick it up automatically; the subset test
-stays as a fast unit check. Until then the parity gate is proven on structure and
-edge cases, not on full volume.
-
-**One Stripe invoice JSON** for a customer in the table above (Rensselaer Honda
-or Galpin Honda preferred). Needed to establish where `grossCents` and
-`discountCents` actually come from — line `amount` plus `discount_amounts[]`, or
-separate negative lines as in the TotalUptime data. Until this lands, the
-builder's *input contract* is inferred rather than verified.
+**One Stripe invoice JSON** — now the single remaining blocker on the amount
+contract. The workbook settled the *invoice-level* question (net = `Total`,
+discount = `Total Discount Amount`); what is still unverified is whether the
+API's per-line `amount` is pre- or post-discount, which matters because the JE
+is built at invoice-line level (118 lines from 90 invoices). Three candidate
+invoices identified from the December export:
+`in_1SkWdlFBnshP8GMF878cbEXM` (1395 = 950 + 445, Castle Mazda),
+`in_1SkWdYFBnshP8GMF01D6KlZ4` (same shape), and
+`in_1SjsD3FBnshP8GMFHtxuQREo` (1999 = 999.50 + 999.50, paid).
 
 ~~The all-invoices report export~~ — landed 3 Aug 2026 as
 `all-stripe-invoices-dec-2025-utc.csv` (see above). The `MEMO` source is
