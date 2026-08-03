@@ -4,8 +4,8 @@ import { windowFor } from '../src/batching/window.js';
 import { InMemoryPostingLedger, postingKey } from '../src/idempotency/posting-ledger.js';
 import {
   amountIsNet,
-  dateInTimeZone,
   EXCLUDED_CUSTOMER_ID,
+  invoiceDateOfUtc,
   type StripeInvoice,
 } from '../src/normalize/stripe-invoice.js';
 import { runArBatch, type ArBatchDeps, type JournalPoster, type PostResult } from '../src/orchestrate/ar-batch.js';
@@ -47,7 +47,7 @@ function deps(overrides: Partial<ArBatchDeps> = {}): ArBatchDeps {
     normalize: {
       itemMap: new Map([['price_1', 'PR-007']]),
       amountDerivation: amountIsNet,
-      invoiceDateOf: (s) => dateInTimeZone(s, 'UTC'),
+      invoiceDateOf: invoiceDateOfUtc,
     },
     locationId: LOCATION_AUTOHUB,
     ledger: new InMemoryPostingLedger(),

@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { buildArInvoiceJournal } from '../src/je-builder/ar-invoice.js';
 import {
+  AUTOHUB_INVOICE_TIMEZONE,
   EXCLUDED_CUSTOMER_ID,
   NormalizeError,
   amountIsGross,
   amountIsNet,
   dateInTimeZone,
+  invoiceDateOfUtc,
   normalizeStripeInvoice,
   type NormalizeConfig,
   type StripeInvoice,
@@ -21,7 +23,7 @@ const ITEM_MAP = new Map([
 const UTC_CONFIG: NormalizeConfig = {
   itemMap: ITEM_MAP,
   amountDerivation: amountIsNet,
-  invoiceDateOf: (s) => dateInTimeZone(s, 'UTC'),
+  invoiceDateOf: invoiceDateOfUtc,
 };
 
 /** Castle Mazda-shaped invoice: 950 + 445 = 1395 under option A. */
@@ -176,16 +178,24 @@ describe('normalizeStripeInvoice', () => {
   });
 });
 
-describe('dateInTimeZone', () => {
+describe('invoice date timezone (Q1, ruled UTC on 3 Aug 2026)', () => {
   const lateNight = Date.UTC(2026, 0, 1, 2, 0, 0) / 1000; // 2026-01-01T02:00Z
 
-  it('converts an epoch to a calendar date in the given zone', () => {
-    expect(dateInTimeZone(lateNight, 'UTC')).toBe('2026-01-01');
+  it('invoiceDateOfUtc reads created in UTC', () => {
+    expect(AUTOHUB_INVOICE_TIMEZONE).toBe('UTC');
+    expect(invoiceDateOfUtc(lateNight)).toBe('2026-01-01');
+    expect(invoiceDateOfUtc(lateNight)).toBe(dateInTimeZone(lateNight, 'UTC'));
   });
 
-  it('shows why the timezone must be pinned: same instant, different month', () => {
-    // 2026-01-01T02:00Z is still 2025-12-31 in Chicago — this invoice lands in
-    // the December month-end batch or January week 1 depending on the choice.
+  it('records what the ruling decided against: the same instant is 2025-12-31 in Chicago', () => {
+    // Kept as a regression guard. This invoice posts in January week 1 under
+    // the UTC ruling; under an account-timezone reading it would have fallen
+    // into the December month-end batch instead.
     expect(dateInTimeZone(lateNight, 'America/Chicago')).toBe('2025-12-31');
+  });
+
+  it('a late-evening December invoice lands in the December month-end batch under UTC', () => {
+    // 2025-12-31T22:44Z — the shape of the last invoices in the Dec-2025 export.
+    expect(invoiceDateOfUtc(Date.UTC(2025, 11, 31, 22, 44) / 1000)).toBe('2025-12-31');
   });
 });

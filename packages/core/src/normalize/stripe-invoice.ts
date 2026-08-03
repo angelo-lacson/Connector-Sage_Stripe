@@ -9,11 +9,15 @@
  *   gross/discount derivation is a swappable `AmountDerivation`. Both spec
  *   candidates are exported; the config must pick one. When the first real
  *   AutoHub invoice JSON lands, flipping the choice is a one-line change.
- * - **Q1 (answered, 30 Jul StratFin sync): the invoice date is
- *   `invoice.created`** — but converted to a display timezone that is *not yet
- *   pinned*, and a late-night invoice can fall either side of a month-end
- *   batch boundary depending on it. `invoiceDateOf` is therefore required
- *   config with no default; `dateInTimeZone` is provided for building it.
+ * - **Q1 (fully answered): the invoice date is `invoice.created`, read in
+ *   `UTC`.** The field came from the 30 Jul StratFin sync; the timezone was
+ *   ruled UTC on 3 Aug 2026, matching the Dec-2025 workings workbook, which
+ *   derives every month key from its UTC date column. Use
+ *   `invoiceDateOfUtc` — the one blessed implementation. `invoiceDateOf`
+ *   stays required config rather than defaulting, because the choice moves
+ *   late-evening invoices across month-end batch boundaries and TotalUptime
+ *   may be ruled differently; it should be a visible decision at every
+ *   call site, not an inherited default.
  * - **Q5 (open): the Stripe→`PR-xxx` item table is incomplete**
  *   (`docs/item-mapping.csv` has the Sage side only). The map is caller
  *   config, keyed by Stripe price ID or product ID (price wins), and an
@@ -85,8 +89,18 @@ export const amountIsGross: AmountDerivation = (amountCents, discountCents) => (
   discountCents,
 });
 
-/** Q6 — excluded from all posting per the walkthrough; identity unknown. */
+/**
+ * Q6 — AutoHub's own house account (arnaud@autohub.io, invoices `3D65A4DA-*`),
+ * excluded from the AR entry. Its settlements still flow through the activity
+ * entry, so this exclusion belongs here and not in the activity pipeline.
+ */
 export const EXCLUDED_CUSTOMER_ID = 'cus_IH9PQvVo0O2Gjq';
+
+/**
+ * The confirmed AutoHub invoice-date timezone (Q1, ruled 3 Aug 2026).
+ * TotalUptime is not covered by this ruling.
+ */
+export const AUTOHUB_INVOICE_TIMEZONE = 'UTC';
 
 export interface NormalizeConfig {
   /** Stripe price ID or product ID → Sage item code (`PR-xxx`). Price wins. */
@@ -94,10 +108,10 @@ export interface NormalizeConfig {
   /** Q2: which derivation applies. Pass `amountIsNet` or `amountIsGross`. */
   readonly amountDerivation: AmountDerivation;
   /**
-   * Unix seconds → ISO `YYYY-MM-DD` invoice date. Required, no default: the
-   * timezone is unpinned and silently assuming UTC could shift a late-night
-   * invoice across a batch (even month-end) boundary. Typically
-   * `(s) => dateInTimeZone(s, tz)` once tz is confirmed.
+   * Unix seconds → ISO `YYYY-MM-DD` invoice date. For AutoHub pass
+   * `invoiceDateOfUtc` (Q1, ruled UTC on 3 Aug 2026). Still required rather
+   * than defaulted: the choice moves late-evening invoices across month-end
+   * batch boundaries, so it stays a visible decision per call site.
    */
   readonly invoiceDateOf: (createdEpochSeconds: number) => string;
   readonly excludedCustomerIds?: ReadonlySet<string>;
@@ -213,8 +227,18 @@ export function normalizeStripeInvoice(
 }
 
 /**
+ * The blessed `invoiceDateOf` for AutoHub: `invoice.created` read in UTC
+ * (Q1, ruled 3 Aug 2026 — consistent with the Dec-2025 workings workbook,
+ * whose month keys all come from its UTC date column).
+ */
+export function invoiceDateOfUtc(epochSeconds: number): string {
+  return dateInTimeZone(epochSeconds, AUTOHUB_INVOICE_TIMEZONE);
+}
+
+/**
  * Unix seconds → the calendar date in an IANA timezone, ISO `YYYY-MM-DD`.
- * The building block for `invoiceDateOf` once the display timezone is pinned.
+ * The building block behind `invoiceDateOfUtc`, kept general because
+ * TotalUptime is not covered by the AutoHub timezone ruling.
  */
 export function dateInTimeZone(epochSeconds: number, timeZone: string): string {
   // en-CA formats as YYYY-MM-DD.
