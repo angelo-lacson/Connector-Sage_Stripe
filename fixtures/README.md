@@ -43,6 +43,37 @@ out of scope with no sample file (§8): the **activity summary** and the
 - `Available On` lags `Created` by 2 days (cards) or 4 (ACH) — relevant to
   batch windowing if any entry keys off availability rather than creation.
 
+## `all-stripe-invoices-dec-2025-utc.csv`
+
+The Stripe "all invoices" export for December 2025 — exported from finance's
+own workings file (`Workings - Consero entries Dec 2025 Final.xlsx`, analyzed
+3 Aug 2026), where it is the direct source of the AR journal entry. 1,080
+invoice rows, all `Invoice Month = Dec-2025`, all USD, ids unique.
+
+What it settles (each verified by reproducing the workings formulas):
+
+- **Amount semantics (Q2, invoice level):** the JE takes net = `Total`,
+  discount = `Total Discount Amount`, and **derives** gross as net + discount.
+  `Subtotal` is NOT the gross source — the workbook's own check column
+  (`d = Subtotal − Discount − Total`) is violated by one December invoice
+  (`in_1ScX2UFBnshP8GMFDPYOXYnW`, off by $700), and the legacy entry follows
+  the derived value. `Total` being post-discount favors the normalizer's
+  `amountIsNet` derivation; line-level confirmation still needs one invoice
+  JSON, because the JE is built at invoice-line level.
+- **Month key:** `TEXT(Date (UTC), "MMM-YYYY")` — evidence for UTC on the
+  Q1 timezone; conflicts with the 30 Jul call, needs one explicit answer.
+- **Q6:** the excluded customer is AutoHub's own house account
+  (arnaud@autohub.io, invoices `3D65A4DA-*`). Excluded from the AR entry
+  only; its settlements still flow through the activity entry.
+- **Caution:** the December sums include 8 voided and 2 draft invoices.
+  Whether that is intended (or is the error Mohit said ERO corrected) is an
+  open question — do not treat inclusion as normative yet.
+
+Predicted totals for the full `Upload JE template Dec Week 5.csv`, computed
+from this export (`Date (UTC) ≥ Dec 29`, house account excluded, 90 invoices):
+Dr 11001 `87,000.44` / Dr 23000 `35,971.60` / Cr 23000 `122,972.04`. When the
+343-line file arrives, these are the acceptance numbers.
+
 ## Still needed
 
 **`dec-week5-full.csv`** — the complete 343-line file. Drop it in and
@@ -56,6 +87,6 @@ or Galpin Honda preferred). Needed to establish where `grossCents` and
 separate negative lines as in the TotalUptime data. Until this lands, the
 builder's *input contract* is inferred rather than verified.
 
-**The all-invoices report export for Dec 29–31.** Establishes which Stripe
-timestamp the `MEMO` column corresponds to (`created`, `finalized_at`, or
-`period_start`) and therefore how batch windows are drawn.
+~~The all-invoices report export~~ — landed 3 Aug 2026 as
+`all-stripe-invoices-dec-2025-utc.csv` (see above). The `MEMO` source is
+`Date (UTC)`; only the timezone question remains.
