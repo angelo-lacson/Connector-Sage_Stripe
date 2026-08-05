@@ -10,7 +10,7 @@
  * and emit the exact payloads for review.
  */
 
-import { toJournalEntryPayload, type IntacctJournalEntryPayload } from './payload.js';
+import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
 import type { JournalLine } from '@stripe-sage/core';
 
 /** Auth port. OAuth client-credentials impl lands once the flow is confirmed. */
@@ -32,6 +32,12 @@ export interface IntacctClientConfig {
   readonly tokenProvider: AccessTokenProvider;
   /** Build and validate everything, send nothing. */
   readonly dryRun?: boolean;
+  /**
+   * Payload shaping, notably the `SERVICE_PROVIDER` field name (Q3). Comes from
+   * the tenant profile — without it the custom dimension is omitted, which is
+   * the correct default while Q3 is unresolved.
+   */
+  readonly payload?: PayloadOptions;
   readonly fetchImpl?: typeof fetch;
 }
 
@@ -61,7 +67,7 @@ export class IntacctClient {
   constructor(private readonly config: IntacctClientConfig) {}
 
   async postJournalEntry(lines: readonly JournalLine[]): Promise<PostJournalEntryResult> {
-    const payload = toJournalEntryPayload(lines);
+    const payload = toJournalEntryPayload(lines, this.config.payload ?? {});
     if (this.config.dryRun === true) {
       return { posted: false, payload };
     }
