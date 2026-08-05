@@ -1,0 +1,388 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Stripe → Sage Intacct connector. A thin webhook Lambda verifies Stripe
+  signatures and queues invoices; a worker Lambda records them and, when a batch
+  window closes, builds and posts the AR journal entry.
+
+# Follows the house pattern from AI-Call-Logger-EventDriven: webhook/worker
+# split, SQS with a dead-letter queue, one JSON secret in Secrets Manager,
+# DRY_RUN as a deploy parameter, and structured-JSON logs feeding CloudWatch
+# metric filters into the existing Slack SNS topic.
+#
+# Runtime differs deliberately: nodejs22.x rather than python3.12, because the
+# accounting logic is TypeScript with a 343-line parity gate against finance's
+# real December upload file.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    Description: Deployment stage; suffixes every resource name.
+
+  AppSecretName:
+    Type: String
+    Default: stripe-sage/dev
+    Description: Secrets Manager secret holding one JSON object. See secret.example.json.
+
+  DryRun:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: >-
+      Default true, and it must stay true until finance approves live posting.
+      When true the worker builds and validates the real entry, prints the exact
+      payload, and writes nothing to Sage — claims are released so the ledger is
+      untouched.
+
+  BatchSchedule:
+    Type: String
+    Default: cron(0 3 ? * MON *)
+    Description: >-
+      When to close a window. Monday 03:00 UTC picks up the week that has just
+      ended. Batches are weekly, clipped at month ends.
+
+  BatchScheduleEnabled:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: >-
+      Off by default. Turn on only once the item mapping is confirmed — until
+      then every invoice fails with NORM_UNMAPPED_ITEM by design.
+
+  AmountDerivation:
+    Type: String
+    AllowedValues: [net, gross]
+    Default: net
+    Description: >-
+      Q2. Whether Stripe's per-line amount is post-discount (net) or
+      pre-discount (gross). "net" is favoured by the invoice-level evidence but
+      unconfirmed at line level.
+
+  InvoiceStatusRule:
+    Type: String
+    AllowedValues: [every, paid-and-open]
+    Default: paid-and-open
+    Description: >-
+      Q13. "every" reproduces the December file, which includes 8 voided and 2
+      draft invoices. "paid-and-open" is the behaviour we expect finance to
+      confirm, and is the safer default for posting.
+
+  TenantName:
+    Type: String
+    Default: ero-autohub
+  TenantJournal:
+    Type: String
+    Default: GL-AR
+  TenantArAccount:
+    Type: String
+    Default: '11001'
+  TenantDeferredRevenueAccount:
+    Type: String
+    Default: '23000'
+  TenantLocationId:
+    Type: String
+    Default: '200'
+    Description: >-
+      These four are the December reference file's identifiers, which belong to
+      ERO's Sage company. Override them for any other company — that is the
+      whole reason they are parameters.
+  TenantServiceProviderField:
+    Type: String
+    Default: ''
+    Description: >-
+      Q3. REST field name for the SERVICE_PROVIDER custom dimension. Empty omits
+      it, which is correct while two conflicting answers are on record.
+
+  AlarmTopicArn:
+    Type: String
+    Default: arn:aws:sns:us-east-1:851725399092:emergence-node-backend-alerts
+    Description: Existing CloudWatch-to-Slack notifier, reused rather than duplicated.
+
+Conditions:
+  IsBatchScheduleEnabled: !Equals [!Ref BatchScheduleEnabled, 'true']
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    Tracing: Active
+    Environment:
+      Variables:
+        APP_SECRET_NAME: !Ref AppSecretName
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # Queue
+  # ---------------------------------------------------------------------------
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub stripe-sage-${Stage}-dlq
+      MessageRetentionPeriod: 1209600 # 14 days, the maximum
+
+  ProcessingQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub stripe-sage-${Stage}
+      # Comfortably longer than the worker's own timeout, so a slow invocation
+      # cannot have its message redelivered while still running.
+      VisibilityTimeout: 300
+      ReceiveMessageWaitTimeSeconds: 20
+      MessageRetentionPeriod: 345600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  # ---------------------------------------------------------------------------
+  # State
+  # ---------------------------------------------------------------------------
+  EventTable:
+    Type: AWS::DynamoDB::Table
+    # Financial source data: never let a stack update or delete take it away.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub stripe-sage-${Stage}-events
+      BillingMode: PAY_PER_REQUEST
+      # windowId/invoiceId, so assembling a batch is one Query, never a Scan.
+      KeySchema:
+        - AttributeName: windowId
+          KeyType: HASH
+        - AttributeName: invoiceId
+          KeyType: RANGE
+      AttributeDefinitions:
+        - AttributeName: windowId
+          AttributeType: S
+        - AttributeName: invoiceId
+          AttributeType: S
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  LedgerTable:
+    Type: AWS::DynamoDB::Table
+    # The record of what has already been posted. Losing it risks posting a
+    # receivable twice, so it outlives the stack by design.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub stripe-sage-${Stage}-ledger
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - AttributeName: postingKey
+          KeyType: HASH
+      AttributeDefinitions:
+        - AttributeName: postingKey
+          AttributeType: S
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ---------------------------------------------------------------------------
+  # Functions
+  # ---------------------------------------------------------------------------
+  WebhookApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+
+  IngressFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub stripe-sage-ingress-${Stage}
+      CodeUri: dist/ingress/
+      Handler: handler.handler
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          SQS_QUEUE_URL: !Ref ProcessingQueue
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AppSecretName}*
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt ProcessingQueue.QueueName
+      Events:
+        StripeWebhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookApi
+            Path: /stripe/webhook
+            Method: POST
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub stripe-sage-worker-${Stage}
+      CodeUri: dist/worker/
+      Handler: handler.handler
+      Timeout: 120
+      MemorySize: 512
+      # One batch at a time. Concurrent runs on the same window would contend
+      # for the same claims; the ledger would keep it correct, but serialising
+      # keeps the logs readable and the failure modes few.
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          EVENT_TABLE_NAME: !Ref EventTable
+          LEDGER_TABLE_NAME: !Ref LedgerTable
+          DRY_RUN: !Ref DryRun
+          AMOUNT_DERIVATION: !Ref AmountDerivation
+          INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
+          TENANT_NAME: !Ref TenantName
+          TENANT_JOURNAL: !Ref TenantJournal
+          TENANT_AR_ACCOUNT: !Ref TenantArAccount
+          TENANT_DEFERRED_REVENUE_ACCOUNT: !Ref TenantDeferredRevenueAccount
+          TENANT_LOCATION_ID: !Ref TenantLocationId
+          TENANT_SERVICE_PROVIDER_FIELD: !Ref TenantServiceProviderField
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AppSecretName}*
+        - SQSPollerPolicy:
+            QueueName: !GetAtt ProcessingQueue.QueueName
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LedgerTable
+      Events:
+        QueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ProcessingQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+        BatchSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref BatchSchedule
+            Enabled: !If [IsBatchScheduleEnabled, true, false]
+            Input: '{"mode":"batch"}'
+
+  # ---------------------------------------------------------------------------
+  # Detection
+  #
+  # The DLQ alarm below only catches messages that fail five times. These
+  # filters watch the log events that indicate something is wrong while every
+  # invocation still "succeeds" — the failure mode that hides.
+  # ---------------------------------------------------------------------------
+  BatchEmptyFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub /aws/lambda/stripe-sage-worker-${Stage}
+      FilterPattern: '{ $.event = "batch_empty" }'
+      MetricTransformations:
+        - MetricNamespace: StripeSage
+          MetricName: !Sub BatchEmpty-${Stage}
+          MetricValue: '1'
+          DefaultValue: 0
+
+  MessageFailedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub /aws/lambda/stripe-sage-worker-${Stage}
+      FilterPattern: '{ $.event = "sqs_message_failed" }'
+      MetricTransformations:
+        - MetricNamespace: StripeSage
+          MetricName: !Sub WorkerMessageFailed-${Stage}
+          MetricValue: '1'
+          DefaultValue: 0
+
+  WebhookRejectedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub /aws/lambda/stripe-sage-ingress-${Stage}
+      FilterPattern: '{ $.event = "webhook_rejected" }'
+      MetricTransformations:
+        - MetricNamespace: StripeSage
+          MetricName: !Sub WebhookRejected-${Stage}
+          MetricValue: '1'
+          DefaultValue: 0
+
+  BatchEmptyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub stripe-sage-${Stage}-batch-empty
+      AlarmDescription: >-
+        A batch window closed with no invoices in it. Either no invoices were
+        raised that week, or webhooks are not arriving — the second is silent
+        and would otherwise be noticed only when finance asks where the entry is.
+      Namespace: StripeSage
+      MetricName: !Sub BatchEmpty-${Stage}
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+      OKActions: [!Ref AlarmTopicArn]
+
+  WebhookRejectedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub stripe-sage-${Stage}-webhook-rejected
+      AlarmDescription: >-
+        Stripe signatures are failing verification. Usually a rotated endpoint
+        secret, which silently stops every invoice from arriving.
+      Namespace: StripeSage
+      MetricName: !Sub WebhookRejected-${Stage}
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+      OKActions: [!Ref AlarmTopicArn]
+
+  WorkerFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub stripe-sage-${Stage}-worker-failures
+      AlarmDescription: >-
+        Worker invocations are failing. Fires on the first failure rather than
+        waiting for five SQS receives to push the message to the DLQ.
+      Namespace: StripeSage
+      MetricName: !Sub WorkerMessageFailed-${Stage}
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+      OKActions: [!Ref AlarmTopicArn]
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub stripe-sage-${Stage}-dlq-visible
+      AlarmDescription: Messages are waiting in the dead-letter queue.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetterQueue.QueueName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+      OKActions: [!Ref AlarmTopicArn]
+
+Outputs:
+  WebhookUrl:
+    Description: Register this as the Stripe endpoint for invoice.finalized.
+    Value: !Sub https://${WebhookApi}.execute-api.${AWS::Region}.amazonaws.com/stripe/webhook
+  ProcessingQueueUrl:
+    Value: !Ref ProcessingQueue
+  EventTableName:
+    Value: !Ref EventTable
+  LedgerTableName:
+    Value: !Ref LedgerTable
+  DryRunState:
+    Description: Sanity check after deploying — this must read "true" until live posting is approved.
+    Value: !Ref DryRun

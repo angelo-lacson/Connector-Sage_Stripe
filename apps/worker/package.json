@@ -1,0 +1,13 @@
+{
+  "name": "@stripe-sage/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Worker Lambda: record invoices from the queue, and build and post the batch when a window closes.",
+  "main": "src/handler.ts",
+  "dependencies": {
+    "@stripe-sage/aws": "*",
+    "@stripe-sage/core": "*",
+    "@stripe-sage/intacct": "*"
+  }
+}

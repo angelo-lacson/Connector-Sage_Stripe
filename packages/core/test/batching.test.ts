@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { BatchWindowError, windowFor, windowsForMonth, type BatchWindow } from '../src/batching/window.js';
+import {
+  BatchWindowError,
+  windowById,
+  windowFor,
+  windowsForMonth,
+  type BatchWindow,
+} from '../src/batching/window.js';
 
 describe('windowsForMonth', () => {
   it('reproduces the December 2025 reference batches, including Week 5', () => {
@@ -119,3 +125,29 @@ function dayAfter(date: string): string {
   const next = new Date(Date.parse(date) + 86_400_000);
   return next.toISOString().slice(0, 10);
 }
+
+describe('windowById', () => {
+  it('round-trips every window id back to the same window', () => {
+    for (let month = 1; month <= 12; month++) {
+      for (const w of windowsForMonth(2026, month)) {
+        expect(windowById(w.id)).toEqual(w);
+      }
+    }
+  });
+
+  it('finds the December reference batch', () => {
+    expect(windowById('2025-12-W5')).toMatchObject({
+      start: '2025-12-29',
+      end: '2025-12-31',
+      postingDate: '2025-12-31',
+      description: 'JE to Record AR Stripe invoice Dec 29 to 31',
+    });
+  });
+
+  it('rejects a malformed id, and one that names a window the month does not have', () => {
+    expect(() => windowById('2025-12')).toThrow(BatchWindowError);
+    expect(() => windowById('Dec-W5')).toThrow(BatchWindowError);
+    // February 2027 starts on a Monday and has exactly four windows.
+    expect(() => windowById('2027-02-W5')).toThrow(BatchWindowError);
+  });
+});

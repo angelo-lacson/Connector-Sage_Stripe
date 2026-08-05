@@ -1,0 +1,21 @@
+version = 0.1
+
+# Dry run stays true and the batch schedule stays off until (a) finance approves
+# live posting and (b) the Stripe→item mapping is confirmed. Until then a
+# scheduled run would fail every invoice with NORM_UNMAPPED_ITEM, which is
+# correct behaviour but pointless noise.
+
+[default.global.parameters]
+region = "us-east-1"
+
+[default.build.parameters]
+cached = true
+
+[default.deploy.parameters]
+stack_name = "stripe-sage-dev"
+resolve_s3 = true
+s3_prefix = "stripe-sage-dev"
+region = "us-east-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "Stage=\"dev\" AppSecretName=\"stripe-sage/dev\" DryRun=\"true\" BatchScheduleEnabled=\"false\" InvoiceStatusRule=\"paid-and-open\" AmountDerivation=\"net\""

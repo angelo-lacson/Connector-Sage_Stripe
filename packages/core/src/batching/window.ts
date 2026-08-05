@@ -76,6 +76,24 @@ export function windowsForMonth(year: number, month: number): BatchWindow[] {
   return windows;
 }
 
+/**
+ * The window with this id, e.g. `2025-12-W5`. The inverse of `BatchWindow.id`,
+ * needed because a scheduled batch run is told which window to close by id
+ * rather than by date.
+ */
+export function windowById(id: string): BatchWindow {
+  const m = /^(\d{4})-(\d{2})-W(\d{1,2})$/.exec(id);
+  if (!m) throw new BatchWindowError(`not a window id: ${JSON.stringify(id)}`);
+  const windows = windowsForMonth(Number(m[1]), Number(m[2]));
+  const found = windows.find((w) => w.id === id);
+  if (found === undefined) {
+    throw new BatchWindowError(
+      `${id} does not exist — ${String(windows.length)} windows in that month`,
+    );
+  }
+  return found;
+}
+
 /** The batch window containing the given ISO `YYYY-MM-DD` date. */
 export function windowFor(date: string): BatchWindow {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
