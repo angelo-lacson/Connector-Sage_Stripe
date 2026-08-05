@@ -31,7 +31,7 @@ import {
   type NormalizeConfig,
   type StripeInvoice,
 } from '../normalize/stripe-invoice.js';
-import type { ArInvoiceLineInput, JournalLine } from '../types.js';
+import type { ArInvoiceLineInput, JournalLine, TenantProfile } from '../types.js';
 
 /** What the orchestrator needs from an Intacct client (or a stand-in). */
 export interface JournalPoster {
@@ -44,7 +44,8 @@ export type PostResult =
 
 export interface ArBatchDeps {
   readonly normalize: NormalizeConfig;
-  readonly locationId: string;
+  /** Journal, accounts and location of the company being posted to. */
+  readonly tenant: TenantProfile;
   readonly ledger: PostingLedger;
   readonly poster: JournalPoster;
 }
@@ -93,6 +94,8 @@ export async function runArBatch(
   }
 
   // 3. Claim; only never-seen lines proceed.
+  // 'GL-AR' here is the logical *template* name in the idempotency key, not the
+  // tenant's journal symbol — the key must stay stable if the symbol differs.
   const keyOf = (i: ArInvoiceLineInput): string => postingKey('GL-AR', i.stripeInvoiceId, i.stripeLineId);
   const claim = await deps.ledger.claim(inputs.map(keyOf), window.id);
   const claimedSet = new Set(claim.claimed);
@@ -112,7 +115,7 @@ export async function runArBatch(
   const lines = buildArInvoiceJournal(toPost, {
     postingDate: window.postingDate,
     description: window.description,
-    locationId: deps.locationId,
+    tenant: deps.tenant,
   });
 
   let result: PostResult;

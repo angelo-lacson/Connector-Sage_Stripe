@@ -9,29 +9,44 @@
  *   gross/discount derivation is a swappable `AmountDerivation`. Both spec
  *   candidates are exported; the config must pick one. When the first real
  *   AutoHub invoice JSON lands, flipping the choice is a one-line change.
- * - **Q1 (answered, 30 Jul StratFin sync): the invoice date is
- *   `invoice.created`** — but converted to a display timezone that is *not yet
- *   pinned*, and a late-night invoice can fall either side of a month-end
- *   batch boundary depending on it. `invoiceDateOf` is therefore required
- *   config with no default; `dateInTimeZone` is provided for building it.
+ * - **Q1 (fully answered): the invoice date is `invoice.created`, read in
+ *   `UTC`.** The field came from the 30 Jul StratFin sync; the timezone was
+ *   ruled UTC on 3 Aug 2026, matching the Dec-2025 workings workbook, which
+ *   derives every month key from its UTC date column. Use
+ *   `invoiceDateOfUtc` — the one blessed implementation. `invoiceDateOf`
+ *   stays required config rather than defaulting, because the choice moves
+ *   late-evening invoices across month-end batch boundaries and TotalUptime
+ *   may be ruled differently; it should be a visible decision at every
+ *   call site, not an inherited default.
  * - **Q5 (open): the Stripe→`PR-xxx` item table is incomplete**
  *   (`docs/item-mapping.csv` has the Sage side only). The map is caller
  *   config, keyed by Stripe price ID or product ID (price wins), and an
  *   unmapped line is an error, never a passthrough.
  * - **Q6: `cus_IH9PQvVo0O2Gjq` is excluded from all posting.** On by default;
  *   override `excludedCustomerIds` only with finance's blessing.
- * - **Q7 (open): negative/credit lines have never been seen** — the December
- *   batch has none. They fail loudly here rather than guess at sign handling.
+ * - **Q7 (partly answered, 4 Aug): refunds are rare — cancelling is normally
+ *   done by voiding — and appear as a negative value against the same
+ *   customer.** Negative amounts still fail loudly here: the direction is known
+ *   but the exact line shape is not, and inventing it in ledger code is worse
+ *   than waiting for one real example.
  * - **Q9 (assumed): USD only.** Any other currency is an error.
+ * - **Q13 (open): which invoice statuses post?** The Dec-2025 legacy sums
+ *   include 8 voided and 2 draft invoices, yet ERO described voiding as the
+ *   normal way to cancel — which points the other way. `invoiceStatusRule` is
+ *   therefore required config with no default: pass `postEveryStatus` to
+ *   reproduce the legacy file, or `postPaidAndOpenOnly` for the behaviour we
+ *   expect finance to confirm. An excluded invoice yields `[]`, exactly like
+ *   the excluded customer.
  *
  * Zero-amount lines pass through and will emit zero-amount JE lines. No
  * reference batch contains one, so whether the legacy process skips them (and
  * whether Intacct accepts them) is unobserved — revisit on first occurrence.
  *
  * `customer` passes through verbatim — AutoHub's Intacct customer master is
- * keyed on the raw `cus_*` id (spec §2). `customer_name` is carried for the
- * legacy `SERVICE_PROVIDER` column, which finance has since said to drop
- * (Q3, 30 Jul); it stays here only until the builder drops the field.
+ * keyed on the raw `cus_*` id, and 4 Aug confirmed `customer` is a *fixed*
+ * dimension, so every id must already exist in the target company. `customer_name`
+ * feeds the legacy `SERVICE_PROVIDER` column, which is emitted only when a
+ * tenant profile names a field for it (Q3, two answers on record).
  */
 
 import type { ArInvoiceLineInput } from '../types.js';
@@ -40,6 +55,8 @@ import type { ArInvoiceLineInput } from '../types.js';
 export interface StripeInvoice {
   readonly id: string;
   readonly customer: string;
+  /** `draft` | `open` | `paid` | `void` | `uncollectible`. Drives Q13 filtering. */
+  readonly status?: string;
   readonly customer_name?: string | null;
   /** Unix seconds. Q1: this is the invoice-date source field. */
   readonly created: number;
@@ -85,8 +102,38 @@ export const amountIsGross: AmountDerivation = (amountCents, discountCents) => (
   discountCents,
 });
 
-/** Q6 — excluded from all posting per the walkthrough; identity unknown. */
+/**
+ * Q6 — AutoHub's own house account (arnaud@autohub.io, invoices `3D65A4DA-*`),
+ * excluded from the AR entry. Its settlements still flow through the activity
+ * entry, so this exclusion belongs here and not in the activity pipeline.
+ */
 export const EXCLUDED_CUSTOMER_ID = 'cus_IH9PQvVo0O2Gjq';
+
+/**
+ * Q13 decision point: does an invoice with this status belong in the AR entry?
+ * A missing status is passed through as `undefined` for the rule to judge.
+ */
+export type InvoiceStatusRule = (status: string | undefined) => boolean;
+
+/**
+ * Reproduces the Dec-2025 legacy file, which includes 8 voided and 2 draft
+ * invoices in its receivable totals. Use this for parity work.
+ */
+export const postEveryStatus: InvoiceStatusRule = () => true;
+
+/**
+ * The behaviour we expect finance to confirm: only live invoices post. ERO
+ * described voiding as the normal way to cancel, which implies voided and
+ * draft invoices do not belong in revenue.
+ */
+export const postPaidAndOpenOnly: InvoiceStatusRule = (status) =>
+  status === 'paid' || status === 'open';
+
+/**
+ * The confirmed AutoHub invoice-date timezone (Q1, ruled 3 Aug 2026).
+ * TotalUptime is not covered by this ruling.
+ */
+export const AUTOHUB_INVOICE_TIMEZONE = 'UTC';
 
 export interface NormalizeConfig {
   /** Stripe price ID or product ID → Sage item code (`PR-xxx`). Price wins. */
@@ -94,12 +141,17 @@ export interface NormalizeConfig {
   /** Q2: which derivation applies. Pass `amountIsNet` or `amountIsGross`. */
   readonly amountDerivation: AmountDerivation;
   /**
-   * Unix seconds → ISO `YYYY-MM-DD` invoice date. Required, no default: the
-   * timezone is unpinned and silently assuming UTC could shift a late-night
-   * invoice across a batch (even month-end) boundary. Typically
-   * `(s) => dateInTimeZone(s, tz)` once tz is confirmed.
+   * Unix seconds → ISO `YYYY-MM-DD` invoice date. For AutoHub pass
+   * `invoiceDateOfUtc` (Q1, ruled UTC on 3 Aug 2026). Still required rather
+   * than defaulted: the choice moves late-evening invoices across month-end
+   * batch boundaries, so it stays a visible decision per call site.
    */
   readonly invoiceDateOf: (createdEpochSeconds: number) => string;
+  /**
+   * Q13: which statuses post. Required rather than defaulted — the answer
+   * changes posted receivable totals, so it must be a visible decision.
+   */
+  readonly invoiceStatusRule: InvoiceStatusRule;
   readonly excludedCustomerIds?: ReadonlySet<string>;
 }
 
@@ -126,7 +178,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Normalize one Stripe invoice into builder inputs, one per invoice line.
- * An excluded customer yields `[]`. Whether same-(customer, item, date) lines
+ * An excluded customer — or a status the rule rejects — yields `[]`. Whether same-(customer, item, date) lines
  * must additionally be aggregated is unobserved in the reference data; until
  * a counterexample appears, lines pass through 1:1.
  */
@@ -140,6 +192,7 @@ export function normalizeStripeInvoice(
     throw new NormalizeError('NORM_MISSING_FIELD', `${invoice.id}: invoice has no customer`);
   }
   if (excluded.has(invoice.customer)) return [];
+  if (!config.invoiceStatusRule(invoice.status)) return [];
   requireUsd(invoice.currency, invoice.id);
 
   const invoiceDate = config.invoiceDateOf(invoice.created);
@@ -213,8 +266,18 @@ export function normalizeStripeInvoice(
 }
 
 /**
+ * The blessed `invoiceDateOf` for AutoHub: `invoice.created` read in UTC
+ * (Q1, ruled 3 Aug 2026 — consistent with the Dec-2025 workings workbook,
+ * whose month keys all come from its UTC date column).
+ */
+export function invoiceDateOfUtc(epochSeconds: number): string {
+  return dateInTimeZone(epochSeconds, AUTOHUB_INVOICE_TIMEZONE);
+}
+
+/**
  * Unix seconds → the calendar date in an IANA timezone, ISO `YYYY-MM-DD`.
- * The building block for `invoiceDateOf` once the display timezone is pinned.
+ * The building block behind `invoiceDateOfUtc`, kept general because
+ * TotalUptime is not covered by the AutoHub timezone ruling.
  */
 export function dateInTimeZone(epochSeconds: number, timeZone: string): string {
   // en-CA formats as YYYY-MM-DD.

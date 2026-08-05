@@ -4,12 +4,13 @@ import { windowFor } from '../src/batching/window.js';
 import { InMemoryPostingLedger, postingKey } from '../src/idempotency/posting-ledger.js';
 import {
   amountIsNet,
-  dateInTimeZone,
   EXCLUDED_CUSTOMER_ID,
+  invoiceDateOfUtc,
+  postEveryStatus,
   type StripeInvoice,
 } from '../src/normalize/stripe-invoice.js';
 import { runArBatch, type ArBatchDeps, type JournalPoster, type PostResult } from '../src/orchestrate/ar-batch.js';
-import { LOCATION_AUTOHUB, type JournalLine } from '../src/types.js';
+import { ERO_AUTOHUB_PROFILE, type JournalLine } from '../src/types.js';
 
 const WINDOW = windowFor('2025-12-29'); // 2025-12-W5
 
@@ -47,9 +48,10 @@ function deps(overrides: Partial<ArBatchDeps> = {}): ArBatchDeps {
     normalize: {
       itemMap: new Map([['price_1', 'PR-007']]),
       amountDerivation: amountIsNet,
-      invoiceDateOf: (s) => dateInTimeZone(s, 'UTC'),
+      invoiceDateOf: invoiceDateOfUtc,
+      invoiceStatusRule: postEveryStatus,
     },
-    locationId: LOCATION_AUTOHUB,
+    tenant: ERO_AUTOHUB_PROFILE,
     ledger: new InMemoryPostingLedger(),
     poster: new FakePoster(),
     ...overrides,

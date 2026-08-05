@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { buildArInvoiceJournal } from '../src/je-builder/ar-invoice.js';
 import { compareToLegacyTemplate, formatJeDiff } from '../src/parity/je-diff.js';
 import { parseLegacyTemplate } from '../src/parity/legacy-template.js';
+import type { LegacyTemplateRow } from '../src/parity/legacy-template.js';
+import { ERO_AUTOHUB_PROFILE } from '../src/types.js';
 import type { ArBatchContext, ArInvoiceLineInput } from '../src/types.js';
 
 const fixture = (name: string) =>
@@ -20,7 +22,7 @@ const fixture = (name: string) =>
 const ctx: ArBatchContext = {
   postingDate: '2025-12-31',
   description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-  locationId: '200',
+  tenant: ERO_AUTOHUB_PROFILE,
 };
 
 /**
@@ -146,12 +148,33 @@ describe('the comparator catches what a balance check cannot', () => {
   });
 });
 
-// Picked up automatically once the complete 343-line file is dropped into
-// fixtures/. Skipped rather than failing so the suite stays green until then.
+/**
+ * Full-volume gate — the complete 343-line batch, landed 3 Aug 2026.
+ *
+ * Inputs are reconstructed from the reference file itself by grouping on
+ * `(customer, item, memo)`: the `11001` debit is net, the `23000` debit is the
+ * discount, the `23000` credit is gross. That makes this a **builder** gate,
+ * not an end-to-end one — it proves the builder reproduces all 118 real
+ * invoice lines (28 distinct discount rates, 11 zero-discount cases, five item
+ * codes, three memo dates) with correct account assignment, line-omission and
+ * balance. It does *not* prove the Stripe-side derivation of those amounts;
+ * that needs the invoice JSON (Q2 at line level).
+ *
+ * The acceptance totals asserted below were predicted from finance's Dec-2025
+ * workings workbook *before* this file arrived, and matched to the cent.
+ *
+ * Because inputs come from the reference file, this test inherits two known
+ * defects in it and still reports 343/343 (see fixtures/README.md): one row
+ * dated a day later than its invoice's UTC created date (Q16), and two
+ * invoices whose item-level discount rounding drifts ±1¢ from the invoice
+ * total (Q15). An end-to-end gate driven from Stripe data should therefore
+ * show 2 diffs against this file — expected, not a regression.
+ */
 const FULL = fixture('dec-week5-full.csv');
 describe.skipIf(!existsSync(FULL))('Dec 2025 Week 5 parity — full 343-line batch', () => {
+  const reference = parseLegacyTemplate(readFileSync(FULL, 'utf8'));
+
   it('reference file is balanced and has 343 lines', () => {
-    const reference = parseLegacyTemplate(readFileSync(FULL, 'utf8'));
     expect(reference).toHaveLength(343);
     const debits = reference.reduce((n, r) => n + (r.debitCents ?? 0), 0);
     const credits = reference.reduce((n, r) => n + (r.creditCents ?? 0), 0);
@@ -160,4 +183,49 @@ describe.skipIf(!existsSync(FULL))('Dec 2025 Week 5 parity — full 343-line bat
     expect(reference.filter((r) => r.accountNo === '23000' && r.debitCents !== null)).toHaveLength(107);
     expect(reference.filter((r) => r.accountNo === '23000' && r.creditCents !== null)).toHaveLength(118);
   });
+
+  it('matches the totals predicted from the workings workbook', () => {
+    const sum = (pred: (r: LegacyTemplateRow) => boolean, side: 'debitCents' | 'creditCents') =>
+      reference.filter(pred).reduce((n, r) => n + (r[side] ?? 0), 0);
+
+    expect(sum((r) => r.accountNo === '11001', 'debitCents')).toBe(8_700_044);
+    expect(sum((r) => r.accountNo === '23000', 'debitCents')).toBe(3_597_160);
+    expect(sum((r) => r.accountNo === '23000', 'creditCents')).toBe(12_297_204);
+  });
+
+  it('reproduces all 343 lines exactly', () => {
+    const inputs = reconstructInputs(reference);
+    expect(inputs).toHaveLength(118);
+    expect(inputs.filter((i) => i.discountCents === 0)).toHaveLength(11);
+
+    const diff = compareToLegacyTemplate(buildArInvoiceJournal(inputs, ctx), reference);
+    expect(diff.identical, formatJeDiff(diff)).toBe(true);
+    expect(diff.matchedLines).toBe(343);
+    expect(diff.actualTotals).toEqual(diff.expectedTotals);
+  });
 });
+
+/** Group reference rows back into the invoice lines that produced them. */
+function reconstructInputs(reference: readonly LegacyTemplateRow[]): ArInvoiceLineInput[] {
+  const groups = new Map<string, { row: LegacyTemplateRow; net: number; discount: number; gross: number }>();
+
+  for (const row of reference) {
+    const key = [row.customerId, row.itemCode, row.memo].join(' ');
+    const group = groups.get(key) ?? { row, net: 0, discount: 0, gross: 0 };
+    if (row.accountNo === '11001') group.net += row.debitCents ?? 0;
+    else if (row.creditCents !== null) group.gross += row.creditCents;
+    else group.discount += row.debitCents ?? 0;
+    groups.set(key, group);
+  }
+
+  return [...groups.values()].map((g, i) => ({
+    stripeInvoiceId: `in_full_${String(i + 1)}`,
+    stripeLineId: `il_full_${String(i + 1)}`,
+    customerId: g.row.customerId,
+    customerName: g.row.serviceProvider,
+    itemCode: g.row.itemCode,
+    invoiceDate: g.row.memo,
+    grossCents: g.gross,
+    discountCents: g.discount,
+  }));
+}

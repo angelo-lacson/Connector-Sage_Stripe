@@ -1,4 +1,4 @@
-import { buildArInvoiceJournal, LOCATION_AUTOHUB } from '@stripe-sage/core';
+import { buildArInvoiceJournal, ERO_AUTOHUB_PROFILE } from '@stripe-sage/core';
 import { describe, expect, it } from 'vitest';
 
 import { IntacctClient, StaticTokenProvider } from '../src/client.js';
@@ -19,7 +19,7 @@ const LINES = buildArInvoiceJournal(
   {
     postingDate: '2025-12-31',
     description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-    locationId: LOCATION_AUTOHUB,
+    tenant: ERO_AUTOHUB_PROFILE,
   },
 );
 

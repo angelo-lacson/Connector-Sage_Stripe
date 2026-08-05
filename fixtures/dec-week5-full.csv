@@ -1,0 +1,344 @@
+JOURNAL,DATE,REVERSEDATE,DESCRIPTION,MEMO,GLENTRY_ITEMID,REFERENCE_NO,LINE_NO,DOCUMENT,ACCT_NO,DEBIT,CREDIT,LOCATION_ID,GLENTRY_CUSTOMERID,SERVICE_PROVIDER
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,1,,11001,950,,200,cus_SH9CoQSncoMm6I,Castle Mazda Downers Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,2,,11001,950,,200,cus_SEYA2yLbPokVPE,Castle Volkswagen of Downers Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,3,,11001,400,,200,cus_JAcPTdB53OjpwK,Laura CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,4,,11001,1160,,200,cus_TF1vUgakn0LCWu,Delano Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,5,,11001,250,,200,cus_SEwwiKGRs7jILI,Galpin Genesis of Van Nuys
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,6,,11001,250,,200,cus_Eb2Qx3G17nT5Sp,Galpin Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,7,,11001,250,,200,cus_JFuFVy6IShNkku,Galpin Jaguar Land Rover
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,8,,11001,250,,200,cus_EThvBjVnNZn4ut,Galpin Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,9,,11001,250,,200,cus_EC2LtNsTKNmDef,Galpin Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,10,,11001,250,,200,cus_HaoORhLkaNZGbi,Galpin Porsche
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,11,,11001,250,,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,12,,11001,250,,200,cus_EImfBr4jDie2rT,Galpin VW
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,13,,11001,1121.1,,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,14,,11001,397.81,,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,15,,11001,1121.1,,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,16,,11001,1120,,200,cus_T5HYGoAepMt5r8,Bertera CDJR of West Springfield
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,17,,11001,1120,,200,cus_T5KY4nQyCffm73,Sanford Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,18,,11001,1120,,200,cus_T4zHoz3AgVAWAc,Jeff Schmitt Cadillac
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,19,,11001,1120,,200,cus_T4zRCS00hKT2Nt,Jeff Schmitt Chevrolet South
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,20,,11001,1120,,200,cus_T4zQcW9xMIeI0F,Jeff Schmitt Chevrolet North
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,21,,11001,1120,,200,cus_T4zUqMsItjXH29,Jeff Schmitt Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,22,,11001,1120,,200,cus_T4zJYxJEyVHy6D,Jeff Schmitt Chevrolet East
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,23,,11001,1120,,200,cus_T4zdWrIVTFEbZ0,Jeff Schmitt Nissan
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,24,,11001,1120,,200,cus_T4zbJnPmeDRLBd,Jeff Schmitt Mitsubishi
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,25,,11001,1120,,200,cus_T4ytgrng6bTpfH,Jeff Schmitt Buick GMC
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,26,,11001,1000,,200,cus_T4bSF2cI3hUMEU,Speedcraft Acura
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,27,,11001,1195.71,,200,cus_T2hLo4bPTPHjki,Hardin County Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,28,,11001,424.29,,200,cus_T2hLo4bPTPHjki,Hardin County Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,29,,11001,1121.9,,200,cus_T4vmKQ3q4j5o3E,VIP Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,30,,11001,398.1,,200,cus_T4vmKQ3q4j5o3E,VIP Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,31,,11001,1250,,200,cus_SustZBADIgppBp,Warner Robins Chrysler Dodge Jeep Ram FIAT
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,32,,11001,1000,,200,cus_StKrsaI0CFSwpG,Dwayne Lanes CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,33,,11001,750,,200,cus_SsIKayfmca3K6G,Faulkner Buick GMC Harrisburg
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,34,,11001,1142.86,,200,cus_Su0xnQrtuVOian,Harrison Ford Mankato
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,35,,11001,357.14,,200,cus_Su0xnQrtuVOian,Harrison Ford Mankato
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,36,,11001,1013.33,,200,cus_SrAHNayl5bVA2e,Apple Lincoln Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,37,,11001,316.67,,200,cus_SrAHNayl5bVA2e,Apple Lincoln Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,38,,11001,1013.33,,200,cus_SrAC13F0B3Ngzy,Apple Ford Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,39,,11001,316.67,,200,cus_SrAC13F0B3Ngzy,Apple Ford Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,40,,11001,1013.33,,200,cus_SrAETQalaXPrI5,Apple Ford White Bear Lake 
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,41,,11001,316.67,,200,cus_SrAETQalaXPrI5,Apple Ford White Bear Lake 
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,42,,11001,1013.33,,200,cus_SrAD2amQ46Jc3H,Apple Ford Shakopee
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,43,,11001,316.67,,200,cus_SrAD2amQ46Jc3H,Apple Ford Shakopee
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,44,,11001,1200,,200,cus_SjcrRQB0rqPMkY,Gengras Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-003,,45,,11001,400,,200,cus_SmO5VxFSJaHJjo,Ford Store San Leandro
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,46,,11001,1024.3,,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,47,,11001,320.09,,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,48,,11001,1024.3,,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,49,,11001,1104.76,,200,cus_Sge0qDb5vwYNSb,Tim Moran Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,50,,11001,345.24,,200,cus_Sge0qDb5vwYNSb,Tim Moran Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,51,,11001,1000,,200,cus_SgcwWLvUMDnQtX,Brinson Ford of Corsicana
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,52,,11001,1000,,200,cus_SgcoNNTecmWaV8,Brinson CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,53,,11001,1000,,200,cus_Sgcllfc3J4mVrj,Brinson Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,54,,11001,750,,200,cus_SgDQPolVf14Gx1,Faulkner Buick GMC Trevose
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,55,,11001,750,,200,cus_Sgbs78wSP816Rv,Faulkner Hyundai Philadelphia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,56,,11001,750,,200,cus_Sgc04PVvJlL0Ei,Faulkner Nissan Harrisburg
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,57,,11001,750,,200,cus_SgDLv4pF3tbiqB,Faulkner BMW of Lancaster
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,58,,11001,1000,,200,cus_SW87NxCkGg6egm,Bob Moore Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,59,,11001,1250,,200,cus_SZ2r3kgO5fTGsM,Lexus Of Huntsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,60,,11001,1250,,200,cus_SUb7B66WVY5Zho,Barber Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,61,,11001,799,,200,cus_S4PZvVakw6M7QO,Pedder Nissan
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,62,,11001,1000,,200,cus_S2qg7icPw01tDc,Five Star Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,63,,11001,1100,,200,cus_S8Wnw1e70etGMx,My Auto Import Center
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,64,,11001,719.2,,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,65,,11001,400,,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,66,,11001,1000,,200,cus_RbEAvkyQUjsas4,McDonald Audi Parker
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,67,,11001,1000,,200,cus_RbE1QouaFcK89g,McDonald Audi Denver
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,68,,11001,1000,,200,cus_R7D5IQY0JxKvtL,Seacoast Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,69,,11001,1000,,200,cus_R5j90EkSbX5j4R,Fred Beans Volkswagen of Doylestown
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,70,,11001,862.5,,200,cus_R1yJnhhxNPcPn0,Heather Cannon Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,71,,11001,287.5,,200,cus_R1yJnhhxNPcPn0,Heather Cannon Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,72,,11001,1000,,200,cus_LnXoRdnJphUVvN,Tony Honda Kona
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,73,,11001,1250,,200,cus_QXwhieHLdCVS6r,Foothills Toyota
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,74,,11001,1012.5,,200,cus_QXEJ0yBqCgBG6p,Basil Chevy Fredonia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,75,,11001,337.5,,200,cus_QXEJ0yBqCgBG6p,Basil Chevy Fredonia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,76,,11001,500,,200,cus_QXIRtuRUyK0X2u,Hoselton Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,77,,11001,800,,200,cus_Mt3wTRxhpT8D41,Walser CDJR Hopkins
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,78,,11001,1250,,200,cus_Q7nOVNYmzYXGv3,Corwin Honda of Kalispell
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,79,,11001,1250,,200,cus_Q7nIyflN5vBWlW,Corwin Motors of Kalispell
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,80,,11001,800,,200,cus_IydW8qz7KGChZT,Clawson Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,81,,11001,500,,200,cus_PoFNgSsIdXP4EH,Guaranty Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,82,,11001,800,,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,83,,11001,800,,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,84,,11001,937.5,,200,cus_NZK26fCgrL0Fpo,Kearny Mesa Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,85,,11001,312.5,,200,cus_NZK26fCgrL0Fpo,Kearny Mesa Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,86,,11001,500,,200,cus_N4ZggHPsYIpf1m,McDonald Automotive
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,87,,11001,866.67,,200,cus_Mt43uXaxredfpI,Walser Nissan Wayzata
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,88,,11001,433.33,,200,cus_Mt43uXaxredfpI,Walser Nissan Wayzata
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,89,,11001,1000,,200,cus_Mt43U7gYmqnoui,Walser Toyota Bloomington
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,90,,11001,700,,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,91,,11001,350,,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,92,,11001,1050,,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,93,,11001,866.67,,200,cus_Mt420gAHwT4UOR,Walser Subaru Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,94,,11001,433.33,,200,cus_Mt420gAHwT4UOR,Walser Subaru Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,95,,11001,866.67,,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,96,,11001,433.33,,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,97,,11001,866.67,,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,98,,11001,433.33,,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,99,,11001,700,,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,100,,11001,350,,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,101,,11001,1050,,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,102,,11001,866.67,,200,cus_Mt3yIVjxgjn6RA,Walser Hyundai Brooklyn Park
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,103,,11001,433.33,,200,cus_Mt3yIVjxgjn6RA,Walser Hyundai Brooklyn Park
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,104,,11001,700,,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,105,,11001,350,,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,106,,11001,1050,,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,107,,11001,1000,,200,cus_Mt3wTRxhpT8D41,Walser CDJR Hopkins
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,108,,11001,999.5,,200,cus_EThvBjVnNZn4ut,Galpin Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-002,,109,,11001,280,,200,cus_CbOTnPCh6qNztv,Toyota Marin
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,110,,11001,400,,200,cus_I70d2YCP2Etttp,Mazda of Elk Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,111,,11001,400,,200,cus_I70dE3cCfKoxnh,Nissan of Elk Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,112,,11001,400,,200,cus_FoJYzq16cs4SGQ,Van Nuys CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,113,,11001,46.59,,200,cus_TcHaARJFVChiFx,Pedder Hyundai Of Moreno Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,114,,11001,46.58,,200,cus_TcHaARJFVChiFx,Pedder Hyundai Of Moreno Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,115,,11001,24.25,,200,cus_ThAKMyd3nRew1A,Hilo Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,116,,11001,63.79,,200,cus_Td0ksp0IBE2QJy,Gloucester Toyota
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,117,,11001,68,,200,cus_TbukEBVkha8gLJ,Orr Nissan Central
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,118,,11001,74.83,,200,cus_TbwEp1KQq6pVy5,Findlay Lincoln
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,119,,23000,445,,200,cus_SH9CoQSncoMm6I,Castle Mazda Downers Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,120,,23000,445,,200,cus_SEYA2yLbPokVPE,Castle Volkswagen of Downers Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,121,,23000,95,,200,cus_JAcPTdB53OjpwK,Laura CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,122,,23000,235,,200,cus_TF1vUgakn0LCWu,Delano Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,123,,23000,45,,200,cus_SEwwiKGRs7jILI,Galpin Genesis of Van Nuys
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,124,,23000,45,,200,cus_Eb2Qx3G17nT5Sp,Galpin Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,125,,23000,45,,200,cus_JFuFVy6IShNkku,Galpin Jaguar Land Rover
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,126,,23000,45,,200,cus_EThvBjVnNZn4ut,Galpin Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,127,,23000,45,,200,cus_EC2LtNsTKNmDef,Galpin Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,128,,23000,45,,200,cus_HaoORhLkaNZGbi,Galpin Porsche
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,129,,23000,45,,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,130,,23000,45,,200,cus_EImfBr4jDie2rT,Galpin VW
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,131,,23000,273.9,,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,132,,23000,97.19,,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,133,,23000,273.9,,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,134,,23000,275,,200,cus_T5HYGoAepMt5r8,Bertera CDJR of West Springfield
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,135,,23000,275,,200,cus_T5KY4nQyCffm73,Sanford Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,136,,23000,275,,200,cus_T4zHoz3AgVAWAc,Jeff Schmitt Cadillac
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,137,,23000,275,,200,cus_T4zRCS00hKT2Nt,Jeff Schmitt Chevrolet South
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,138,,23000,275,,200,cus_T4zQcW9xMIeI0F,Jeff Schmitt Chevrolet North
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,139,,23000,275,,200,cus_T4zUqMsItjXH29,Jeff Schmitt Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,140,,23000,275,,200,cus_T4zJYxJEyVHy6D,Jeff Schmitt Chevrolet East
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,141,,23000,275,,200,cus_T4zdWrIVTFEbZ0,Jeff Schmitt Nissan
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,142,,23000,275,,200,cus_T4zbJnPmeDRLBd,Jeff Schmitt Mitsubishi
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,143,,23000,275,,200,cus_T4ytgrng6bTpfH,Jeff Schmitt Buick GMC
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,144,,23000,395,,200,cus_T4bSF2cI3hUMEU,Speedcraft Acura
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,145,,23000,199.29,,200,cus_T2hLo4bPTPHjki,Hardin County Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,146,,23000,70.71,,200,cus_T2hLo4bPTPHjki,Hardin County Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,147,,23000,273.1,,200,cus_T4vmKQ3q4j5o3E,VIP Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,148,,23000,96.9,,200,cus_T4vmKQ3q4j5o3E,VIP Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,149,,23000,350,,200,cus_SustZBADIgppBp,Warner Robins Chrysler Dodge Jeep Ram FIAT
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,150,,23000,600,,200,cus_StKrsaI0CFSwpG,Dwayne Lanes CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,151,,23000,850,,200,cus_SsIKayfmca3K6G,Faulkner Buick GMC Harrisburg
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,152,,23000,457.14,,200,cus_Su0xnQrtuVOian,Harrison Ford Mankato
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,153,,23000,142.86,,200,cus_Su0xnQrtuVOian,Harrison Ford Mankato
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,154,,23000,586.67,,200,cus_SrAHNayl5bVA2e,Apple Lincoln Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,155,,23000,183.33,,200,cus_SrAHNayl5bVA2e,Apple Lincoln Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,156,,23000,586.67,,200,cus_SrAC13F0B3Ngzy,Apple Ford Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,157,,23000,183.33,,200,cus_SrAC13F0B3Ngzy,Apple Ford Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,158,,23000,586.67,,200,cus_SrAETQalaXPrI5,Apple Ford White Bear Lake 
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,159,,23000,183.33,,200,cus_SrAETQalaXPrI5,Apple Ford White Bear Lake 
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,160,,23000,586.67,,200,cus_SrAD2amQ46Jc3H,Apple Ford Shakopee
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,161,,23000,183.33,,200,cus_SrAD2amQ46Jc3H,Apple Ford Shakopee
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,162,,23000,400,,200,cus_SjcrRQB0rqPMkY,Gengras Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-003,,163,,23000,100,,200,cus_SmO5VxFSJaHJjo,Ford Store San Leandro
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,164,,23000,575.7,,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,165,,23000,179.91,,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,166,,23000,575.7,,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,167,,23000,495.24,,200,cus_Sge0qDb5vwYNSb,Tim Moran Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,168,,23000,154.76,,200,cus_Sge0qDb5vwYNSb,Tim Moran Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,169,,23000,600,,200,cus_SgcwWLvUMDnQtX,Brinson Ford of Corsicana
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,170,,23000,600,,200,cus_SgcoNNTecmWaV8,Brinson CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,171,,23000,600,,200,cus_Sgcllfc3J4mVrj,Brinson Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,172,,23000,850,,200,cus_SgDQPolVf14Gx1,Faulkner Buick GMC Trevose
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,173,,23000,850,,200,cus_Sgbs78wSP816Rv,Faulkner Hyundai Philadelphia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,174,,23000,850,,200,cus_Sgc04PVvJlL0Ei,Faulkner Nissan Harrisburg
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,175,,23000,850,,200,cus_SgDLv4pF3tbiqB,Faulkner BMW of Lancaster
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,176,,23000,600,,200,cus_SW87NxCkGg6egm,Bob Moore Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,177,,23000,350,,200,cus_SZ2r3kgO5fTGsM,Lexus Of Huntsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,178,,23000,350,,200,cus_SUb7B66WVY5Zho,Barber Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,179,,23000,701,,200,cus_S4PZvVakw6M7QO,Pedder Nissan
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,180,,23000,500,,200,cus_S2qg7icPw01tDc,Five Star Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,181,,23000,400,,200,cus_S8Wnw1e70etGMx,My Auto Import Center
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,182,,23000,179.8,,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,183,,23000,100,,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,184,,23000,500,,200,cus_RbEAvkyQUjsas4,McDonald Audi Parker
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,185,,23000,500,,200,cus_RbE1QouaFcK89g,McDonald Audi Denver
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,186,,23000,500,,200,cus_R7D5IQY0JxKvtL,Seacoast Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,187,,23000,500,,200,cus_R5j90EkSbX5j4R,Fred Beans Volkswagen of Doylestown
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,188,,23000,637.5,,200,cus_R1yJnhhxNPcPn0,Heather Cannon Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,189,,23000,212.5,,200,cus_R1yJnhhxNPcPn0,Heather Cannon Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,190,,23000,500,,200,cus_LnXoRdnJphUVvN,Tony Honda Kona
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,191,,23000,250,,200,cus_QXwhieHLdCVS6r,Foothills Toyota
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,192,,23000,487.5,,200,cus_QXEJ0yBqCgBG6p,Basil Chevy Fredonia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,193,,23000,162.5,,200,cus_QXEJ0yBqCgBG6p,Basil Chevy Fredonia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,194,,23000,700,,200,cus_Mt3wTRxhpT8D41,Walser CDJR Hopkins
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,195,,23000,250,,200,cus_Q7nOVNYmzYXGv3,Corwin Honda of Kalispell
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,196,,23000,250,,200,cus_Q7nIyflN5vBWlW,Corwin Motors of Kalispell
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,197,,23000,700,,200,cus_IydW8qz7KGChZT,Clawson Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,198,,23000,700,,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,199,,23000,700,,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,200,,23000,562.5,,200,cus_NZK26fCgrL0Fpo,Kearny Mesa Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,201,,23000,187.5,,200,cus_NZK26fCgrL0Fpo,Kearny Mesa Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,202,,23000,133.33,,200,cus_Mt43uXaxredfpI,Walser Nissan Wayzata
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,203,,23000,66.67,,200,cus_Mt43uXaxredfpI,Walser Nissan Wayzata
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,204,,23000,300,,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,205,,23000,150,,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,206,,23000,450,,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,207,,23000,133.33,,200,cus_Mt420gAHwT4UOR,Walser Subaru Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,208,,23000,66.67,,200,cus_Mt420gAHwT4UOR,Walser Subaru Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,209,,23000,133.33,,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,210,,23000,66.67,,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,211,,23000,133.33,,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,212,,23000,66.67,,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,213,,23000,300,,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,214,,23000,150,,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,215,,23000,450,,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,216,,23000,133.33,,200,cus_Mt3yIVjxgjn6RA,Walser Hyundai Brooklyn Park
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,217,,23000,66.67,,200,cus_Mt3yIVjxgjn6RA,Walser Hyundai Brooklyn Park
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,218,,23000,300,,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,219,,23000,150,,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,220,,23000,450,,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,221,,23000,999.5,,200,cus_EThvBjVnNZn4ut,Galpin Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-002,,222,,23000,320,,200,cus_CbOTnPCh6qNztv,Toyota Marin
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,223,,23000,100,,200,cus_I70d2YCP2Etttp,Mazda of Elk Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,224,,23000,100,,200,cus_I70dE3cCfKoxnh,Nissan of Elk Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,225,,23000,100,,200,cus_FoJYzq16cs4SGQ,Van Nuys CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,226,,23000,,1395,200,cus_SH9CoQSncoMm6I,Castle Mazda Downers Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,227,,23000,,1395,200,cus_SEYA2yLbPokVPE,Castle Volkswagen of Downers Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,228,,23000,,495,200,cus_JAcPTdB53OjpwK,Laura CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,229,,23000,,1395,200,cus_TF1vUgakn0LCWu,Delano Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,230,,23000,,295,200,cus_SEwwiKGRs7jILI,Galpin Genesis of Van Nuys
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,231,,23000,,295,200,cus_Eb2Qx3G17nT5Sp,Galpin Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,232,,23000,,295,200,cus_JFuFVy6IShNkku,Galpin Jaguar Land Rover
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,233,,23000,,295,200,cus_EThvBjVnNZn4ut,Galpin Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,234,,23000,,295,200,cus_EC2LtNsTKNmDef,Galpin Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,235,,23000,,295,200,cus_HaoORhLkaNZGbi,Galpin Porsche
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,236,,23000,,295,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-014,,237,,23000,,295,200,cus_EImfBr4jDie2rT,Galpin VW
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,238,,23000,,1395,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,239,,23000,,495,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,240,,23000,,1395,200,cus_T4Bz1r2AfkABlA,Rensselaer Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,241,,23000,,1395,200,cus_T5HYGoAepMt5r8,Bertera CDJR of West Springfield
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,242,,23000,,1395,200,cus_T5KY4nQyCffm73,Sanford Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,243,,23000,,1395,200,cus_T4zHoz3AgVAWAc,Jeff Schmitt Cadillac
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,244,,23000,,1395,200,cus_T4zRCS00hKT2Nt,Jeff Schmitt Chevrolet South
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,245,,23000,,1395,200,cus_T4zQcW9xMIeI0F,Jeff Schmitt Chevrolet North
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,246,,23000,,1395,200,cus_T4zUqMsItjXH29,Jeff Schmitt Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,247,,23000,,1395,200,cus_T4zJYxJEyVHy6D,Jeff Schmitt Chevrolet East
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,248,,23000,,1395,200,cus_T4zdWrIVTFEbZ0,Jeff Schmitt Nissan
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,249,,23000,,1395,200,cus_T4zbJnPmeDRLBd,Jeff Schmitt Mitsubishi
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,250,,23000,,1395,200,cus_T4ytgrng6bTpfH,Jeff Schmitt Buick GMC
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,251,,23000,,1395,200,cus_T4bSF2cI3hUMEU,Speedcraft Acura
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,252,,23000,,1395,200,cus_T2hLo4bPTPHjki,Hardin County Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,253,,23000,,495,200,cus_T2hLo4bPTPHjki,Hardin County Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,254,,23000,,1395,200,cus_T4vmKQ3q4j5o3E,VIP Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,255,,23000,,495,200,cus_T4vmKQ3q4j5o3E,VIP Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,256,,23000,,1600,200,cus_SustZBADIgppBp,Warner Robins Chrysler Dodge Jeep Ram FIAT
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,257,,23000,,1600,200,cus_StKrsaI0CFSwpG,Dwayne Lanes CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,258,,23000,,1600,200,cus_SsIKayfmca3K6G,Faulkner Buick GMC Harrisburg
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,259,,23000,,1600,200,cus_Su0xnQrtuVOian,Harrison Ford Mankato
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,260,,23000,,500,200,cus_Su0xnQrtuVOian,Harrison Ford Mankato
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,261,,23000,,1600,200,cus_SrAHNayl5bVA2e,Apple Lincoln Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,262,,23000,,500,200,cus_SrAHNayl5bVA2e,Apple Lincoln Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,263,,23000,,1600,200,cus_SrAC13F0B3Ngzy,Apple Ford Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,264,,23000,,500,200,cus_SrAC13F0B3Ngzy,Apple Ford Apple Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,265,,23000,,1600,200,cus_SrAETQalaXPrI5,Apple Ford White Bear Lake 
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,266,,23000,,500,200,cus_SrAETQalaXPrI5,Apple Ford White Bear Lake 
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,267,,23000,,1600,200,cus_SrAD2amQ46Jc3H,Apple Ford Shakopee
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,268,,23000,,500,200,cus_SrAD2amQ46Jc3H,Apple Ford Shakopee
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,269,,23000,,1600,200,cus_SjcrRQB0rqPMkY,Gengras Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-003,,270,,23000,,500,200,cus_SmO5VxFSJaHJjo,Ford Store San Leandro
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,271,,23000,,1600,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,272,,23000,,500,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,273,,23000,,1600,200,cus_SehLYkhVBa3wVk,Holler Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,274,,23000,,1600,200,cus_Sge0qDb5vwYNSb,Tim Moran Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,275,,23000,,500,200,cus_Sge0qDb5vwYNSb,Tim Moran Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,276,,23000,,1600,200,cus_SgcwWLvUMDnQtX,Brinson Ford of Corsicana
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,277,,23000,,1600,200,cus_SgcoNNTecmWaV8,Brinson CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,278,,23000,,1600,200,cus_Sgcllfc3J4mVrj,Brinson Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,279,,23000,,1600,200,cus_SgDQPolVf14Gx1,Faulkner Buick GMC Trevose
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,280,,23000,,1600,200,cus_Sgbs78wSP816Rv,Faulkner Hyundai Philadelphia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,281,,23000,,1600,200,cus_Sgc04PVvJlL0Ei,Faulkner Nissan Harrisburg
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,282,,23000,,1600,200,cus_SgDLv4pF3tbiqB,Faulkner BMW of Lancaster
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,283,,23000,,1600,200,cus_SW87NxCkGg6egm,Bob Moore Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,284,,23000,,1600,200,cus_SZ2r3kgO5fTGsM,Lexus Of Huntsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,285,,23000,,1600,200,cus_SUb7B66WVY5Zho,Barber Ford
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,286,,23000,,1500,200,cus_S4PZvVakw6M7QO,Pedder Nissan
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,287,,23000,,1500,200,cus_S2qg7icPw01tDc,Five Star Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,288,,23000,,1500,200,cus_S8Wnw1e70etGMx,My Auto Import Center
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,289,,23000,,899,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,290,,23000,,500,200,cus_SCJWNxQj0cFnTF,Galpin Volvo
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,291,,23000,,1500,200,cus_RbEAvkyQUjsas4,McDonald Audi Parker
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,292,,23000,,1500,200,cus_RbE1QouaFcK89g,McDonald Audi Denver
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,293,,23000,,1500,200,cus_R7D5IQY0JxKvtL,Seacoast Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,294,,23000,,1500,200,cus_R5j90EkSbX5j4R,Fred Beans Volkswagen of Doylestown
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,295,,23000,,1500,200,cus_R1yJnhhxNPcPn0,Heather Cannon Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,296,,23000,,500,200,cus_R1yJnhhxNPcPn0,Heather Cannon Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,297,,23000,,1500,200,cus_LnXoRdnJphUVvN,Tony Honda Kona
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,298,,23000,,1500,200,cus_QXwhieHLdCVS6r,Foothills Toyota
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,299,,23000,,1500,200,cus_QXEJ0yBqCgBG6p,Basil Chevy Fredonia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,300,,23000,,500,200,cus_QXEJ0yBqCgBG6p,Basil Chevy Fredonia
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,301,,23000,,500,200,cus_QXIRtuRUyK0X2u,Hoselton Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,302,,23000,,1500,200,cus_Mt3wTRxhpT8D41,Walser CDJR Hopkins
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,303,,23000,,1500,200,cus_Q7nOVNYmzYXGv3,Corwin Honda of Kalispell
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,304,,23000,,1500,200,cus_Q7nIyflN5vBWlW,Corwin Motors of Kalispell
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/31/2025,PR-007,,305,,23000,,1500,200,cus_IydW8qz7KGChZT,Clawson Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,306,,23000,,500,200,cus_PoFNgSsIdXP4EH,Guaranty Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,307,,23000,,1500,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,308,,23000,,1500,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,309,,23000,,1500,200,cus_NZK26fCgrL0Fpo,Kearny Mesa Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,310,,23000,,500,200,cus_NZK26fCgrL0Fpo,Kearny Mesa Subaru
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,311,,23000,,500,200,cus_N4ZggHPsYIpf1m,McDonald Automotive
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,312,,23000,,1000,200,cus_Mt43uXaxredfpI,Walser Nissan Wayzata
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,313,,23000,,500,200,cus_Mt43uXaxredfpI,Walser Nissan Wayzata
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,314,,23000,,1000,200,cus_Mt43U7gYmqnoui,Walser Toyota Bloomington
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,315,,23000,,1000,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,316,,23000,,500,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,317,,23000,,1500,200,cus_Mt42XPb3SpfVkI,Walser Subaru St. Paul
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,318,,23000,,1000,200,cus_Mt420gAHwT4UOR,Walser Subaru Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,319,,23000,,500,200,cus_Mt420gAHwT4UOR,Walser Subaru Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,320,,23000,,1000,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,321,,23000,,500,200,cus_Mt41xU2Vx7PS5S,Walser Polar Mazda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,322,,23000,,1000,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,323,,23000,,500,200,cus_Mt40wyphbAWWtT,Walser Nissan Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,324,,23000,,1000,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,325,,23000,,500,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,326,,23000,,1500,200,cus_Mt3zNpSGEFNUqG,Walser Mazda of Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,327,,23000,,1000,200,cus_Mt3yIVjxgjn6RA,Walser Hyundai Brooklyn Park
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,328,,23000,,500,200,cus_Mt3yIVjxgjn6RA,Walser Hyundai Brooklyn Park
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,329,,23000,,1000,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,330,,23000,,500,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-007,,331,,23000,,1500,200,cus_Mt3xTSvDrm0Zi6,Walser Honda Burnsville
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-008,,332,,23000,,1000,200,cus_Mt3wTRxhpT8D41,Walser CDJR Hopkins
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,333,,23000,,1999,200,cus_EThvBjVnNZn4ut,Galpin Honda
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-002,,334,,23000,,600,200,cus_CbOTnPCh6qNztv,Toyota Marin
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,335,,23000,,500,200,cus_I70d2YCP2Etttp,Mazda of Elk Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,336,,23000,,500,200,cus_I70dE3cCfKoxnh,Nissan of Elk Grove
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/29/2025,PR-003,,337,,23000,,500,200,cus_FoJYzq16cs4SGQ,Van Nuys CDJR
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,338,,23000,,46.59,200,cus_TcHaARJFVChiFx,Pedder Hyundai Of Moreno Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-008,,339,,23000,,46.58,200,cus_TcHaARJFVChiFx,Pedder Hyundai Of Moreno Valley
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-003,,340,,23000,,24.25,200,cus_ThAKMyd3nRew1A,Hilo Chevrolet
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,341,,23000,,63.79,200,cus_Td0ksp0IBE2QJy,Gloucester Toyota
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,342,,23000,,68,200,cus_TbukEBVkha8gLJ,Orr Nissan Central
+GL-AR,12/31/2025,,JE to Record AR Stripe invoice Dec 29 to 31,12/30/2025,PR-007,,343,,23000,,74.83,200,cus_TbwEp1KQq6pVy5,Findlay Lincoln

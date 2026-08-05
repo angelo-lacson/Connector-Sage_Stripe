@@ -1,4 +1,4 @@
-import { buildArInvoiceJournal, LOCATION_AUTOHUB } from '@stripe-sage/core';
+import { buildArInvoiceJournal, ERO_AUTOHUB_PROFILE } from '@stripe-sage/core';
 import { describe, expect, it } from 'vitest';
 
 import { PayloadError, toJournalEntryPayload } from '../src/payload.js';
@@ -6,7 +6,7 @@ import { PayloadError, toJournalEntryPayload } from '../src/payload.js';
 const CTX = {
   postingDate: '2025-12-31',
   description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-  locationId: LOCATION_AUTOHUB,
+  tenant: ERO_AUTOHUB_PROFILE,
 };
 
 /** Castle Mazda: 950 + 445 = 1395. */
@@ -71,10 +71,19 @@ describe('toJournalEntryPayload', () => {
     });
   });
 
-  it('omits SERVICE_PROVIDER — Q3 says the dimension does not exist here', () => {
+  it('omits SERVICE_PROVIDER unless a field name is configured (Q3)', () => {
     const json = JSON.stringify(toJournalEntryPayload(LINES));
     expect(json).not.toContain('Castle Mazda');
     expect(json).not.toContain('serviceProvider');
+  });
+
+  it('emits SERVICE_PROVIDER under the configured field name when asked', () => {
+    const payload = toJournalEntryPayload(LINES, { serviceProviderField: 'SERVICE_PROVIDER' });
+    for (const line of payload.lines) {
+      expect(line['SERVICE_PROVIDER']).toBe('Castle Mazda Downers Grove');
+    }
+    // The rest of the line is untouched by the opt-in.
+    expect(payload.lines[0]).toMatchObject({ glAccount: { id: '11001' }, txnType: 'debit', txnAmount: 950 });
   });
 
   it('renders awkward cent values exactly', () => {

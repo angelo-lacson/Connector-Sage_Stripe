@@ -60,8 +60,8 @@ What it settles (each verified by reproducing the workings formulas):
   the derived value. `Total` being post-discount favors the normalizer's
   `amountIsNet` derivation; line-level confirmation still needs one invoice
   JSON, because the JE is built at invoice-line level.
-- **Month key:** `TEXT(Date (UTC), "MMM-YYYY")` — evidence for UTC on the
-  Q1 timezone; conflicts with the 30 Jul call, needs one explicit answer.
+- **Month key:** `TEXT(Date (UTC), "MMM-YYYY")` — this was the deciding
+  evidence for the Q1 timezone, **ruled UTC on 3 Aug 2026**.
 - **Q6:** the excluded customer is AutoHub's own house account
   (arnaud@autohub.io, invoices `3D65A4DA-*`). Excluded from the AR entry
   only; its settlements still flow through the activity entry.
@@ -74,19 +74,78 @@ from this export (`Date (UTC) ≥ Dec 29`, house account excluded, 90 invoices):
 Dr 11001 `87,000.44` / Dr 23000 `35,971.60` / Cr 23000 `122,972.04`. When the
 343-line file arrives, these are the acceptance numbers.
 
+## `dec-week5-full.csv`
+
+The complete 343-line reference batch, landed 3 Aug 2026. The full-volume gate in
+`packages/core/test/parity.test.ts` is now **live and green: 343/343 lines exact**.
+
+**The totals predicted from the workings workbook matched to the cent** — this file
+was the acceptance test for that analysis and it passed:
+
+| | Predicted (2 Aug, from workbook) | Actual |
+|---|---|---|
+| Dr 11001 net | 87,000.44 | 87,000.44 ✅ |
+| Dr 23000 discount | 35,971.60 | 35,971.60 ✅ |
+| Cr 23000 gross | 122,972.04 | 122,972.04 ✅ |
+
+Structure confirmed across all 343 rows: 118 `(customer, item, memo)` groups —
+85 distinct customers, so a customer may carry several items; 118 net debits, 107
+discount debits, 118 gross credits; **11 zero-discount groups emit two lines, not
+three**; `net + discount == gross` holds for all 118 with no rounding drift;
+28 distinct discount rates from 0% to 53.3% (no global rule); five item codes
+(PR-007 188 rows, PR-003 89, PR-008 39, PR-014 24, PR-002 3); single `DATE`
+12/31/2025 against memos spanning 12/29–12/31; `LOCATION_ID` 200 and journal
+`GL-AR` on every row; `LINE_NO` strictly 1…343.
+
+Two questions moved by this file:
+- **Q4:** `REVERSEDATE`, `REFERENCE_NO` and `DOCUMENT` are empty on **all 343
+  rows** — confirmed for this batch; whether that holds universally still needs
+  finance.
+- **Q6:** the house account `cus_IH9PQvVo0O2Gjq` is **absent from the file**,
+  independently confirming the workbook's exclusion formula.
+
+Note: `SERVICE_PROVIDER` carries a trailing space on the six "Apple Ford White
+Bear Lake " rows. The fixture preserves it byte-for-byte, as the parser does.
+
+### Reconciliation against the invoice export
+
+Grouping both files by `(customer, invoice date)` ties them out **exactly in
+total** — JE net `87,000.44` = Σ export `Total`, JE gross `122,972.04` = Σ export
+`Subtotal` — with three individual discrepancies worth knowing:
+
+1. **±1¢ item-allocation drift, 2 groups (Q15).** Holler Ford's three item lines
+   net `1024.30 + 320.09 + 1024.30 = 2,368.69` against an invoice `Total` of
+   `2,368.70`; Rensselaer Honda's net to `2,640.01` against `2,640.00`. Cause:
+   each item's discount is rounded independently (`500 × 0.359813 = 179.906 →
+   179.91`), so item discounts sum to `1,331.31` where the invoice says
+   `1,331.30`. The two drift in opposite directions, which is why the totals
+   still match.
+2. **One mis-dated row (Q16).** Findlay Lincoln `74.83` sits under `MEMO`
+   `12/30/2025`, but its invoice was created `12/29 21:23 UTC` and finalized
+   `12/29 22:24 UTC`. No timezone yields 12/30 — it reads as manual keying.
+3. Within this window `Subtotal` happens to equal `Total + Discount` for every
+   invoice, so the workbook's derive-gross-from-net+discount rule and reading
+   `Subtotal` agree here. They diverge only on the one anomalous December
+   invoice, which falls outside Dec 29–31.
+
+**Consequence for the parity gate:** the full-volume test is *builder-level* —
+it reconstructs inputs from the reference file, so it inherits both defects and
+reports 343/343. A true end-to-end gate driven from Stripe data would show
+**2 known diffs** (the mis-dated row's memo, and one 1¢ split), and that is the
+expected result, not a regression.
+
 ## Still needed
 
-**`dec-week5-full.csv`** — the complete 343-line file. Drop it in and
-`packages/core/test/parity.test.ts` will pick it up automatically; the subset test
-stays as a fast unit check. Until then the parity gate is proven on structure and
-edge cases, not on full volume.
-
-**One Stripe invoice JSON** for a customer in the table above (Rensselaer Honda
-or Galpin Honda preferred). Needed to establish where `grossCents` and
-`discountCents` actually come from — line `amount` plus `discount_amounts[]`, or
-separate negative lines as in the TotalUptime data. Until this lands, the
-builder's *input contract* is inferred rather than verified.
+**One Stripe invoice JSON** — now the single remaining blocker on the amount
+contract. The workbook settled the *invoice-level* question (net = `Total`,
+discount = `Total Discount Amount`); what is still unverified is whether the
+API's per-line `amount` is pre- or post-discount, which matters because the JE
+is built at invoice-line level (118 lines from 90 invoices). Three candidate
+invoices identified from the December export:
+`in_1SkWdlFBnshP8GMF878cbEXM` (1395 = 950 + 445, Castle Mazda),
+`in_1SkWdYFBnshP8GMF01D6KlZ4` (same shape), and
+`in_1SjsD3FBnshP8GMFHtxuQREo` (1999 = 999.50 + 999.50, paid).
 
 ~~The all-invoices report export~~ — landed 3 Aug 2026 as
-`all-stripe-invoices-dec-2025-utc.csv` (see above). The `MEMO` source is
-`Date (UTC)`; only the timezone question remains.
+`all-stripe-invoices-dec-2025-utc.csv` (see above). `MEMO` = `Date (UTC)`,
+read in UTC; Q1 fully closed.

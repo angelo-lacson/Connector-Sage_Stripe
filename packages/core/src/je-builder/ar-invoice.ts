@@ -1,7 +1,4 @@
 import {
-  ACCT_ACCOUNTS_RECEIVABLE,
-  ACCT_DEFERRED_REVENUE,
-  GL_AR_JOURNAL,
   JeBuildError,
   type ArBatchContext,
   type ArInvoiceLineInput,
@@ -14,9 +11,12 @@ import {
  *
  * Structure, verified against `Upload JE template Dec Week 5.csv` (343 lines):
  *
- *     Dr 11001  net       <- what the customer owes
- *     Dr 23000  discount  <- omitted entirely when the discount is zero
- *     Cr 23000  gross
+ *     Dr <arAccount>              net       <- what the customer owes
+ *     Dr <deferredRevenueAccount> discount  <- omitted when the discount is zero
+ *     Cr <deferredRevenueAccount> gross
+ *
+ * Account numbers, journal symbol and location come from `ctx.tenant`, because
+ * they differ per Intacct company (see `TenantProfile`).
  *
  * so `net + discount === gross` per (customer, item, invoice date).
  *
@@ -43,19 +43,19 @@ export function buildArInvoiceJournal(
     const netCents = input.grossCents - input.discountCents;
 
     const common = {
-      journal: GL_AR_JOURNAL,
+      journal: ctx.tenant.journal,
       postingDate: ctx.postingDate,
       description: ctx.description,
       memo: input.invoiceDate,
       itemCode: input.itemCode,
-      locationId: ctx.locationId,
+      locationId: ctx.tenant.locationId,
       customerId: input.customerId,
       serviceProvider: input.customerName,
     } as const;
 
     netLines.push({
       ...common,
-      accountNo: ACCT_ACCOUNTS_RECEIVABLE,
+      accountNo: ctx.tenant.arAccount,
       debitCents: netCents,
       creditCents: null,
       source: { invoiceId: input.stripeInvoiceId, lineId: input.stripeLineId, leg: 'ar-net' },
@@ -66,7 +66,7 @@ export function buildArInvoiceJournal(
     if (input.discountCents > 0) {
       discountLines.push({
         ...common,
-        accountNo: ACCT_DEFERRED_REVENUE,
+        accountNo: ctx.tenant.deferredRevenueAccount,
         debitCents: input.discountCents,
         creditCents: null,
         source: { invoiceId: input.stripeInvoiceId, lineId: input.stripeLineId, leg: 'discount' },
@@ -75,7 +75,7 @@ export function buildArInvoiceJournal(
 
     grossLines.push({
       ...common,
-      accountNo: ACCT_DEFERRED_REVENUE,
+      accountNo: ctx.tenant.deferredRevenueAccount,
       debitCents: null,
       creditCents: input.grossCents,
       source: { invoiceId: input.stripeInvoiceId, lineId: input.stripeLineId, leg: 'gross' },

@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { buildArInvoiceJournal } from '../src/je-builder/ar-invoice.js';
 import {
+  AUTOHUB_INVOICE_TIMEZONE,
   EXCLUDED_CUSTOMER_ID,
   NormalizeError,
   amountIsGross,
   amountIsNet,
   dateInTimeZone,
+  invoiceDateOfUtc,
   normalizeStripeInvoice,
+  postEveryStatus,
+  postPaidAndOpenOnly,
   type NormalizeConfig,
   type StripeInvoice,
 } from '../src/normalize/stripe-invoice.js';
-import { LOCATION_AUTOHUB } from '../src/types.js';
+import { ERO_AUTOHUB_PROFILE } from '../src/types.js';
 
 const ITEM_MAP = new Map([
   ['price_castle007', 'PR-007'],
@@ -21,7 +25,8 @@ const ITEM_MAP = new Map([
 const UTC_CONFIG: NormalizeConfig = {
   itemMap: ITEM_MAP,
   amountDerivation: amountIsNet,
-  invoiceDateOf: (s) => dateInTimeZone(s, 'UTC'),
+  invoiceDateOf: invoiceDateOfUtc,
+  invoiceStatusRule: postEveryStatus,
 };
 
 /** Castle Mazda-shaped invoice: 950 + 445 = 1395 under option A. */
@@ -77,7 +82,7 @@ describe('normalizeStripeInvoice', () => {
     const lines = buildArInvoiceJournal(inputs, {
       postingDate: '2025-12-31',
       description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-      locationId: LOCATION_AUTOHUB,
+      tenant: ERO_AUTOHUB_PROFILE,
     });
     expect(lines).toHaveLength(3);
     expect(lines.map((l) => [l.accountNo, l.debitCents, l.creditCents])).toEqual([
@@ -176,16 +181,59 @@ describe('normalizeStripeInvoice', () => {
   });
 });
 
-describe('dateInTimeZone', () => {
-  const lateNight = Date.UTC(2026, 0, 1, 2, 0, 0) / 1000; // 2026-01-01T02:00Z
+describe('invoice status rule (Q13, unresolved)', () => {
+  const withStatus = (status: string) => invoice({ status });
 
-  it('converts an epoch to a calendar date in the given zone', () => {
-    expect(dateInTimeZone(lateNight, 'UTC')).toBe('2026-01-01');
+  it('postEveryStatus reproduces the legacy file, voided and draft included', () => {
+    const cfg = { ...UTC_CONFIG, invoiceStatusRule: postEveryStatus };
+    for (const status of ['paid', 'open', 'void', 'draft', 'uncollectible']) {
+      expect(normalizeStripeInvoice(withStatus(status), cfg), status).toHaveLength(1);
+    }
   });
 
-  it('shows why the timezone must be pinned: same instant, different month', () => {
-    // 2026-01-01T02:00Z is still 2025-12-31 in Chicago — this invoice lands in
-    // the December month-end batch or January week 1 depending on the choice.
+  it('postPaidAndOpenOnly drops voided, draft and uncollectible invoices', () => {
+    const cfg = { ...UTC_CONFIG, invoiceStatusRule: postPaidAndOpenOnly };
+    expect(normalizeStripeInvoice(withStatus('paid'), cfg)).toHaveLength(1);
+    expect(normalizeStripeInvoice(withStatus('open'), cfg)).toHaveLength(1);
+    for (const status of ['void', 'draft', 'uncollectible']) {
+      expect(normalizeStripeInvoice(withStatus(status), cfg), status).toEqual([]);
+    }
+  });
+
+  it('the two rules disagree exactly on the statuses Q13 is about', () => {
+    // If they ever stop disagreeing, Q13 has silently stopped mattering.
+    for (const status of ['void', 'draft']) {
+      expect(postEveryStatus(status)).not.toBe(postPaidAndOpenOnly(status));
+    }
+    for (const status of ['paid', 'open']) {
+      expect(postEveryStatus(status)).toBe(postPaidAndOpenOnly(status));
+    }
+  });
+
+  it('an invoice with no status is left to the rule, not assumed valid', () => {
+    expect(normalizeStripeInvoice(invoice(), { ...UTC_CONFIG, invoiceStatusRule: postEveryStatus })).toHaveLength(1);
+    expect(normalizeStripeInvoice(invoice(), { ...UTC_CONFIG, invoiceStatusRule: postPaidAndOpenOnly })).toEqual([]);
+  });
+});
+
+describe('invoice date timezone (Q1, ruled UTC on 3 Aug 2026)', () => {
+  const lateNight = Date.UTC(2026, 0, 1, 2, 0, 0) / 1000; // 2026-01-01T02:00Z
+
+  it('invoiceDateOfUtc reads created in UTC', () => {
+    expect(AUTOHUB_INVOICE_TIMEZONE).toBe('UTC');
+    expect(invoiceDateOfUtc(lateNight)).toBe('2026-01-01');
+    expect(invoiceDateOfUtc(lateNight)).toBe(dateInTimeZone(lateNight, 'UTC'));
+  });
+
+  it('records what the ruling decided against: the same instant is 2025-12-31 in Chicago', () => {
+    // Kept as a regression guard. This invoice posts in January week 1 under
+    // the UTC ruling; under an account-timezone reading it would have fallen
+    // into the December month-end batch instead.
     expect(dateInTimeZone(lateNight, 'America/Chicago')).toBe('2025-12-31');
+  });
+
+  it('a late-evening December invoice lands in the December month-end batch under UTC', () => {
+    // 2025-12-31T22:44Z — the shape of the last invoices in the Dec-2025 export.
+    expect(invoiceDateOfUtc(Date.UTC(2025, 11, 31, 22, 44) / 1000)).toBe('2025-12-31');
   });
 });
