@@ -11,3 +11,6 @@ coverage/
 # local scratch
 .DS_Store
 *.log
+
+# LibreOffice lock files
+.~lock.*#
