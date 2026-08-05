@@ -24,4 +24,9 @@ export default tseslint.config(
       'no-console': 'warn',
     },
   },
+  {
+    // scripts/ are operator-facing CLIs; printing to stdout is the whole point.
+    files: ['scripts/**/*.ts'],
+    rules: { 'no-console': 'off' },
+  },
 );
