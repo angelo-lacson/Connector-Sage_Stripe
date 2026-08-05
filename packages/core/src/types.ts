@@ -1,13 +1,54 @@
-/** Intacct GL accounts and dimensions used by the AutoHub (consero) profile.
+/**
+ * Where a journal entry is posted: the journal symbol, the two GL accounts and
+ * the location dimension.
  *
- * UNVERIFIED IN THE LIVE TENANT. These values are read off the Dec 2025
- * `Upload JE template Dec Week 5.csv` and must be confirmed against the Intacct
- * sandbox before any live posting (PRD open item A2).
+ * These are **per-tenant**, not universal. The values below are read off the
+ * Dec-2025 `Upload JE template Dec Week 5.csv`, which the 4 Aug 2026 StratFin
+ * call established was produced in **ERO's/Consero's** Intacct company — the
+ * company Emergence can reach has no AutoHub entity and no location `200` at
+ * all. So the parity gate proves we reproduce the accounting *shape* correctly;
+ * it says nothing about whether these identifiers are valid wherever we
+ * eventually post. Keeping them in a profile is what lets those two facts
+ * coexist.
  */
-export const GL_AR_JOURNAL = 'GL-AR';
-export const ACCT_ACCOUNTS_RECEIVABLE = '11001';
-export const ACCT_DEFERRED_REVENUE = '23000';
-export const LOCATION_AUTOHUB = '200';
+export interface TenantProfile {
+  /** Human-readable id for logs and test names, e.g. `ero-autohub`. */
+  readonly name: string;
+  /** Intacct journal symbol. Case and punctuation must match exactly. */
+  readonly journal: string;
+  /** Receivable account. Called "Stripe receivable" but is ordinary AR (Q11). */
+  readonly arAccount: string;
+  /** Deferred revenue — carries both the gross credit and the discount debit. */
+  readonly deferredRevenueAccount: string;
+  readonly locationId: string;
+  /**
+   * Q3 is unresolved: `SERVICE_PROVIDER` is free text in the company ERO posts
+   * to, but Mohit says it does not exist in Emergence's company. Set this to
+   * the REST field name to emit it, or leave it undefined to omit the field.
+   * The field name itself is unverified — no REST equivalent has been confirmed.
+   */
+  readonly serviceProviderField?: string | undefined;
+}
+
+/**
+ * The profile that reproduces the December reference file. Used by the parity
+ * gate, and the only profile with evidence behind it.
+ */
+export const ERO_AUTOHUB_PROFILE: TenantProfile = {
+  name: 'ero-autohub',
+  journal: 'GL-AR',
+  arAccount: '11001',
+  deferredRevenueAccount: '23000',
+  locationId: '200',
+  // Omitted: present in ERO's file, but no confirmed REST field name (Q3).
+  serviceProviderField: undefined,
+};
+
+/** @deprecated Prefer `TenantProfile`. Retained so existing call sites read clearly. */
+export const GL_AR_JOURNAL = ERO_AUTOHUB_PROFILE.journal;
+export const ACCT_ACCOUNTS_RECEIVABLE = ERO_AUTOHUB_PROFILE.arAccount;
+export const ACCT_DEFERRED_REVENUE = ERO_AUTOHUB_PROFILE.deferredRevenueAccount;
+export const LOCATION_AUTOHUB = ERO_AUTOHUB_PROFILE.locationId;
 
 /** Which leg of the AR triplet a generated line represents. */
 export type ArLeg = 'ar-net' | 'discount' | 'gross';
@@ -38,7 +79,8 @@ export interface ArBatchContext {
   /** ISO `YYYY-MM-DD`. Batch window end — becomes the JE posting date. */
   readonly postingDate: string;
   readonly description: string;
-  readonly locationId: string;
+  /** Journal, accounts and location for the company being posted to. */
+  readonly tenant: TenantProfile;
 }
 
 /** A single generated journal-entry line. */

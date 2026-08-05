@@ -24,18 +24,29 @@
  *   unmapped line is an error, never a passthrough.
  * - **Q6: `cus_IH9PQvVo0O2Gjq` is excluded from all posting.** On by default;
  *   override `excludedCustomerIds` only with finance's blessing.
- * - **Q7 (open): negative/credit lines have never been seen** — the December
- *   batch has none. They fail loudly here rather than guess at sign handling.
+ * - **Q7 (partly answered, 4 Aug): refunds are rare — cancelling is normally
+ *   done by voiding — and appear as a negative value against the same
+ *   customer.** Negative amounts still fail loudly here: the direction is known
+ *   but the exact line shape is not, and inventing it in ledger code is worse
+ *   than waiting for one real example.
  * - **Q9 (assumed): USD only.** Any other currency is an error.
+ * - **Q13 (open): which invoice statuses post?** The Dec-2025 legacy sums
+ *   include 8 voided and 2 draft invoices, yet ERO described voiding as the
+ *   normal way to cancel — which points the other way. `invoiceStatusRule` is
+ *   therefore required config with no default: pass `postEveryStatus` to
+ *   reproduce the legacy file, or `postPaidAndOpenOnly` for the behaviour we
+ *   expect finance to confirm. An excluded invoice yields `[]`, exactly like
+ *   the excluded customer.
  *
  * Zero-amount lines pass through and will emit zero-amount JE lines. No
  * reference batch contains one, so whether the legacy process skips them (and
  * whether Intacct accepts them) is unobserved — revisit on first occurrence.
  *
  * `customer` passes through verbatim — AutoHub's Intacct customer master is
- * keyed on the raw `cus_*` id (spec §2). `customer_name` is carried for the
- * legacy `SERVICE_PROVIDER` column, which finance has since said to drop
- * (Q3, 30 Jul); it stays here only until the builder drops the field.
+ * keyed on the raw `cus_*` id, and 4 Aug confirmed `customer` is a *fixed*
+ * dimension, so every id must already exist in the target company. `customer_name`
+ * feeds the legacy `SERVICE_PROVIDER` column, which is emitted only when a
+ * tenant profile names a field for it (Q3, two answers on record).
  */
 
 import type { ArInvoiceLineInput } from '../types.js';
@@ -44,6 +55,8 @@ import type { ArInvoiceLineInput } from '../types.js';
 export interface StripeInvoice {
   readonly id: string;
   readonly customer: string;
+  /** `draft` | `open` | `paid` | `void` | `uncollectible`. Drives Q13 filtering. */
+  readonly status?: string;
   readonly customer_name?: string | null;
   /** Unix seconds. Q1: this is the invoice-date source field. */
   readonly created: number;
@@ -97,6 +110,26 @@ export const amountIsGross: AmountDerivation = (amountCents, discountCents) => (
 export const EXCLUDED_CUSTOMER_ID = 'cus_IH9PQvVo0O2Gjq';
 
 /**
+ * Q13 decision point: does an invoice with this status belong in the AR entry?
+ * A missing status is passed through as `undefined` for the rule to judge.
+ */
+export type InvoiceStatusRule = (status: string | undefined) => boolean;
+
+/**
+ * Reproduces the Dec-2025 legacy file, which includes 8 voided and 2 draft
+ * invoices in its receivable totals. Use this for parity work.
+ */
+export const postEveryStatus: InvoiceStatusRule = () => true;
+
+/**
+ * The behaviour we expect finance to confirm: only live invoices post. ERO
+ * described voiding as the normal way to cancel, which implies voided and
+ * draft invoices do not belong in revenue.
+ */
+export const postPaidAndOpenOnly: InvoiceStatusRule = (status) =>
+  status === 'paid' || status === 'open';
+
+/**
  * The confirmed AutoHub invoice-date timezone (Q1, ruled 3 Aug 2026).
  * TotalUptime is not covered by this ruling.
  */
@@ -114,6 +147,11 @@ export interface NormalizeConfig {
    * batch boundaries, so it stays a visible decision per call site.
    */
   readonly invoiceDateOf: (createdEpochSeconds: number) => string;
+  /**
+   * Q13: which statuses post. Required rather than defaulted — the answer
+   * changes posted receivable totals, so it must be a visible decision.
+   */
+  readonly invoiceStatusRule: InvoiceStatusRule;
   readonly excludedCustomerIds?: ReadonlySet<string>;
 }
 
@@ -140,7 +178,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Normalize one Stripe invoice into builder inputs, one per invoice line.
- * An excluded customer yields `[]`. Whether same-(customer, item, date) lines
+ * An excluded customer — or a status the rule rejects — yields `[]`. Whether same-(customer, item, date) lines
  * must additionally be aggregated is unobserved in the reference data; until
  * a counterexample appears, lines pass through 1:1.
  */
@@ -154,6 +192,7 @@ export function normalizeStripeInvoice(
     throw new NormalizeError('NORM_MISSING_FIELD', `${invoice.id}: invoice has no customer`);
   }
   if (excluded.has(invoice.customer)) return [];
+  if (!config.invoiceStatusRule(invoice.status)) return [];
   requireUsd(invoice.currency, invoice.id);
 
   const invoiceDate = config.invoiceDateOf(invoice.created);

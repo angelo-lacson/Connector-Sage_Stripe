@@ -10,10 +10,12 @@ import {
   dateInTimeZone,
   invoiceDateOfUtc,
   normalizeStripeInvoice,
+  postEveryStatus,
+  postPaidAndOpenOnly,
   type NormalizeConfig,
   type StripeInvoice,
 } from '../src/normalize/stripe-invoice.js';
-import { LOCATION_AUTOHUB } from '../src/types.js';
+import { ERO_AUTOHUB_PROFILE } from '../src/types.js';
 
 const ITEM_MAP = new Map([
   ['price_castle007', 'PR-007'],
@@ -24,6 +26,7 @@ const UTC_CONFIG: NormalizeConfig = {
   itemMap: ITEM_MAP,
   amountDerivation: amountIsNet,
   invoiceDateOf: invoiceDateOfUtc,
+  invoiceStatusRule: postEveryStatus,
 };
 
 /** Castle Mazda-shaped invoice: 950 + 445 = 1395 under option A. */
@@ -79,7 +82,7 @@ describe('normalizeStripeInvoice', () => {
     const lines = buildArInvoiceJournal(inputs, {
       postingDate: '2025-12-31',
       description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-      locationId: LOCATION_AUTOHUB,
+      tenant: ERO_AUTOHUB_PROFILE,
     });
     expect(lines).toHaveLength(3);
     expect(lines.map((l) => [l.accountNo, l.debitCents, l.creditCents])).toEqual([
@@ -175,6 +178,41 @@ describe('normalizeStripeInvoice', () => {
   it('rejects a bad invoiceDateOf result rather than passing it downstream', () => {
     const bad = { ...UTC_CONFIG, invoiceDateOf: () => '12/29/2025' };
     expect(() => normalizeStripeInvoice(invoice(), bad)).toThrow(NormalizeError);
+  });
+});
+
+describe('invoice status rule (Q13, unresolved)', () => {
+  const withStatus = (status: string) => invoice({ status });
+
+  it('postEveryStatus reproduces the legacy file, voided and draft included', () => {
+    const cfg = { ...UTC_CONFIG, invoiceStatusRule: postEveryStatus };
+    for (const status of ['paid', 'open', 'void', 'draft', 'uncollectible']) {
+      expect(normalizeStripeInvoice(withStatus(status), cfg), status).toHaveLength(1);
+    }
+  });
+
+  it('postPaidAndOpenOnly drops voided, draft and uncollectible invoices', () => {
+    const cfg = { ...UTC_CONFIG, invoiceStatusRule: postPaidAndOpenOnly };
+    expect(normalizeStripeInvoice(withStatus('paid'), cfg)).toHaveLength(1);
+    expect(normalizeStripeInvoice(withStatus('open'), cfg)).toHaveLength(1);
+    for (const status of ['void', 'draft', 'uncollectible']) {
+      expect(normalizeStripeInvoice(withStatus(status), cfg), status).toEqual([]);
+    }
+  });
+
+  it('the two rules disagree exactly on the statuses Q13 is about', () => {
+    // If they ever stop disagreeing, Q13 has silently stopped mattering.
+    for (const status of ['void', 'draft']) {
+      expect(postEveryStatus(status)).not.toBe(postPaidAndOpenOnly(status));
+    }
+    for (const status of ['paid', 'open']) {
+      expect(postEveryStatus(status)).toBe(postPaidAndOpenOnly(status));
+    }
+  });
+
+  it('an invoice with no status is left to the rule, not assumed valid', () => {
+    expect(normalizeStripeInvoice(invoice(), { ...UTC_CONFIG, invoiceStatusRule: postEveryStatus })).toHaveLength(1);
+    expect(normalizeStripeInvoice(invoice(), { ...UTC_CONFIG, invoiceStatusRule: postPaidAndOpenOnly })).toEqual([]);
   });
 });
 

@@ -13,6 +13,7 @@ import { buildArInvoiceJournal } from '../src/je-builder/ar-invoice.js';
 import { compareToLegacyTemplate, formatJeDiff } from '../src/parity/je-diff.js';
 import { parseLegacyTemplate } from '../src/parity/legacy-template.js';
 import type { LegacyTemplateRow } from '../src/parity/legacy-template.js';
+import { ERO_AUTOHUB_PROFILE } from '../src/types.js';
 import type { ArBatchContext, ArInvoiceLineInput } from '../src/types.js';
 
 const fixture = (name: string) =>
@@ -21,7 +22,7 @@ const fixture = (name: string) =>
 const ctx: ArBatchContext = {
   postingDate: '2025-12-31',
   description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-  locationId: '200',
+  tenant: ERO_AUTOHUB_PROFILE,
 };
 
 /**

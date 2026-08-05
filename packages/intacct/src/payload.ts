@@ -15,9 +15,11 @@
  *   GLENTRY_CUSTOMERID → lines[].dimensions.customer.id
  *   GLENTRY_ITEMID     → lines[].dimensions.item.id
  *
- * Omitted on purpose:
- * - `SERVICE_PROVIDER` — an ERO-instance custom dimension that does not exist
- *   in Emergence's instance (Q3, answered 30 Jul). Dropped from the payload.
+ * Omitted unless configured:
+ * - `SERVICE_PROVIDER` — Q3 has two answers on record: free text in the company
+ *   ERO posts to, absent from Emergence's. Pass `serviceProviderField` to emit
+ *   it under that REST property name; omit to leave it out. The property name
+ *   is itself unverified, so this stays opt-in.
  * - `REVERSEDATE` / `REFERENCE_NO` / `DOCUMENT` — empty on every reference
  *   row (Q4 pending confirmation that this holds beyond the Dec batch).
  *
@@ -40,6 +42,8 @@ export interface IntacctJournalEntryPayload {
 }
 
 export interface IntacctJournalLinePayload {
+  /** Custom dimensions emitted by name, e.g. SERVICE_PROVIDER (Q3). */
+  readonly [custom: string]: unknown;
   readonly glAccount: { readonly id: string };
   readonly txnType: 'debit' | 'credit';
   /** Decimal amount, always ≥ 0; side is carried by txnType. */
@@ -56,7 +60,15 @@ export class PayloadError extends Error {
   override readonly name = 'PayloadError';
 }
 
-export function toJournalEntryPayload(lines: readonly JournalLine[]): IntacctJournalEntryPayload {
+export interface PayloadOptions {
+  /** REST property name for the SERVICE_PROVIDER custom dimension (Q3). */
+  readonly serviceProviderField?: string | undefined;
+}
+
+export function toJournalEntryPayload(
+  lines: readonly JournalLine[],
+  opts: PayloadOptions = {},
+): IntacctJournalEntryPayload {
   if (lines.length === 0) throw new PayloadError('empty journal entry');
 
   const [first] = lines;
@@ -78,18 +90,24 @@ export function toJournalEntryPayload(lines: readonly JournalLine[]): IntacctJou
     glJournal: { id: first!.journal },
     postingDate: first!.postingDate,
     description: first!.description,
-    lines: lines.map(toLinePayload),
+    lines: lines.map((line) => toLinePayload(line, opts)),
   };
 }
 
-function toLinePayload(line: JournalLine): IntacctJournalLinePayload {
+function toLinePayload(line: JournalLine, opts: PayloadOptions): IntacctJournalLinePayload {
   const isDebit = line.debitCents !== null;
   const cents = isDebit ? line.debitCents : line.creditCents;
   if (cents === null || cents < 0) {
     throw new PayloadError(`line ${String(line.lineNo)}: no usable amount (debit ${String(line.debitCents)}, credit ${String(line.creditCents)})`);
   }
 
+  const serviceProvider =
+    opts.serviceProviderField !== undefined && line.serviceProvider !== ''
+      ? { [opts.serviceProviderField]: line.serviceProvider }
+      : {};
+
   return {
+    ...serviceProvider,
     glAccount: { id: line.accountNo },
     txnType: isDebit ? 'debit' : 'credit',
     // Integer cents → exact 2-dp decimal. Number(formatCents(...)) round-trips

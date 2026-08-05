@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { buildArInvoiceJournal } from '../src/je-builder/ar-invoice.js';
-import { JeBuildError, type ArBatchContext, type ArInvoiceLineInput } from '../src/types.js';
+import {
+  ERO_AUTOHUB_PROFILE,
+  JeBuildError,
+  type ArBatchContext,
+  type ArInvoiceLineInput,
+  type TenantProfile,
+} from '../src/types.js';
 
 const ctx: ArBatchContext = {
   postingDate: '2025-12-31',
   description: 'JE to Record AR Stripe invoice Dec 29 to 31',
-  locationId: '200',
+  tenant: ERO_AUTOHUB_PROFILE,
 };
 
 function line(over: Partial<ArInvoiceLineInput> = {}): ArInvoiceLineInput {
@@ -157,3 +163,34 @@ function catchError(fn: () => unknown): unknown {
   }
   throw new Error('expected the call to throw, but it did not');
 }
+
+describe('tenant profile (the reference file is ERO\'s company, not ours)', () => {
+  const SANDBOX: TenantProfile = {
+    name: 'sandbox',
+    journal: 'JE-TEST',
+    arAccount: '10500',
+    deferredRevenueAccount: '24000',
+    locationId: '100',
+  };
+
+  it('every posted identifier comes from the profile', () => {
+    const lines = buildArInvoiceJournal([line()], { ...ctx, tenant: SANDBOX });
+    for (const l of lines) {
+      expect(l.journal).toBe('JE-TEST');
+      expect(l.locationId).toBe('100');
+    }
+    expect(lines.map((l) => l.accountNo)).toEqual(['10500', '24000', '24000']);
+  });
+
+  it('the ERO profile still produces the reference file\'s identifiers', () => {
+    const lines = buildArInvoiceJournal([line()], ctx);
+    expect(lines[0]).toMatchObject({ journal: 'GL-AR', accountNo: '11001', locationId: '200' });
+    expect(lines.at(-1)).toMatchObject({ accountNo: '23000' });
+  });
+
+  it('swapping profiles changes nothing about the amounts', () => {
+    const a = buildArInvoiceJournal([line()], ctx);
+    const b = buildArInvoiceJournal([line()], { ...ctx, tenant: SANDBOX });
+    expect(b.map((l) => [l.debitCents, l.creditCents])).toEqual(a.map((l) => [l.debitCents, l.creditCents]));
+  });
+});
