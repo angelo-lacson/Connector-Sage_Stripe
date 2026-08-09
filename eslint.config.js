@@ -19,14 +19,24 @@ export default tseslint.config(
       // Non-null assertions are used on parsed CSV fields whose arity is already
       // validated, and on fixture indexing in tests.
       '@typescript-eslint/no-non-null-assertion': 'off',
-      '@typescript-eslint/consistent-type-imports': 'error',
+      // `prefer: type-imports` is the valuable half. Inline `import()` types are
+      // allowed because vitest's `vi.mock(..., importOriginal)` factory has no
+      // other way to type the original module.
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', disallowTypeAnnotations: false },
+      ],
       eqeqeq: ['error', 'always'],
       'no-console': 'warn',
     },
   },
   {
-    // scripts/ are operator-facing CLIs; printing to stdout is the whole point.
-    files: ['scripts/**/*.ts'],
+    // scripts/ are operator-facing CLIs and build tooling; printing to stdout is
+    // the whole point, and they run under Node rather than in a bundle.
+    files: ['scripts/**/*.{ts,mjs}'],
+    languageOptions: {
+      globals: { console: 'readonly', process: 'readonly' },
+    },
     rules: { 'no-console': 'off' },
   },
 );

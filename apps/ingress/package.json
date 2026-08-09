@@ -1,0 +1,13 @@
+{
+  "name": "@stripe-sage/ingress",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Webhook Lambda: verify the Stripe signature, classify the event, enqueue it. Deliberately does no accounting work.",
+  "main": "src/handler.ts",
+  "dependencies": {
+    "@stripe-sage/aws": "*",
+    "@stripe-sage/core": "*",
+    "@stripe-sage/stripe": "*"
+  }
+}

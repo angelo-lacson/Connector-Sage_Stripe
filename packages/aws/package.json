@@ -1,0 +1,14 @@
+{
+  "name": "@stripe-sage/aws",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AWS adapters: Secrets Manager config, DynamoDB event store and posting ledger, SQS publisher. The only package that imports the AWS SDK.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@stripe-sage/core": "*"
+  }
+}

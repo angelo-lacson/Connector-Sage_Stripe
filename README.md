@@ -18,7 +18,7 @@ The domain logic is complete and verified. The hosting layer is not built.
 | ✅ **Journal-entry logic** | Reproduces finance's real December batch — **343 of 343 lines exact** |
 | ✅ **Normalizer, batching, idempotency, webhook verification, Intacct client** | All implemented and unit-tested |
 | ✅ **Dry-run posting** | Produces the exact request body without sending it |
-| ⏳ **Lambda handlers, SQS, DynamoDB adapters, IaC** | Deliberately unstarted — pending the deployment-standard discussion |
+| ✅ **AWS layer** | SAM stack: webhook + worker Lambdas, SQS with a DLQ, two DynamoDB tables, CloudWatch alarms to Slack. Not yet deployed |
 | ⏳ **Item mapping** | Blocked: the Stripe product for each Sage item code is not yet confirmed, so no real invoice can be processed |
 
 ## How it works
@@ -67,11 +67,13 @@ finance's own working file and reproduced to the cent.
 ## Commands
 
 ```bash
-npm test                  # 125 tests, including the parity gate
+npm test                  # 177 tests, including the parity gate
 npm run typecheck
 npm run lint
 npm run parity            # the December batch comparison on its own
 npm run payload:dump      # print the exact Intacct request body — sends nothing
+npm run build:lambdas     # bundle both handlers into dist/
+npm run sam:validate      # lint the CloudFormation template
 ```
 
 `payload:dump` also lists everything that must already exist in the target Sage
@@ -87,10 +89,36 @@ packages/core       pure domain logic: money, normalizer, batching, builder,
                     idempotency, event store, parity comparator
 packages/intacct    the only package that talks to Sage Intacct
 packages/stripe     webhook signature verification and event classification
-scripts/            operator CLIs
+packages/aws        the only package that imports the AWS SDK: Secrets Manager
+                    config, DynamoDB event store and posting ledger, SQS
+apps/ingress        webhook Lambda — verify, classify, enqueue
+apps/worker         worker Lambda — record invoices, close batch windows
+template.yaml       SAM stack
+scripts/            operator CLIs and the Lambda bundler
 fixtures/           real reference data, with an evidence note per file
 docs/               mapping specification and the finance question pack
 ```
+
+## Deploying
+
+```bash
+npm run build:lambdas
+sam deploy --guided        # or: sam deploy, using samconfig.toml
+```
+
+Two switches are off deliberately and must stay off until the answers land:
+
+- **`DryRun=true`** — the worker builds and validates the real entry, prints the
+  payload and writes nothing. Only finance's approval flips it.
+- **`BatchScheduleEnabled=false`** — until the Stripe→item mapping is confirmed,
+  every invoice fails with `NORM_UNMAPPED_ITEM`, correctly but pointlessly.
+
+Secrets live in one Secrets Manager JSON object named by `APP_SECRET_NAME`;
+[secret.example.json](secret.example.json) documents the keys. Environment
+variables override stored values, so a stage can be adjusted without touching the
+secret. The `TenantJournal`, `TenantArAccount`, `TenantDeferredRevenueAccount` and
+`TenantLocationId` parameters default to the December reference file's
+identifiers, which belong to **ERO's** Sage company — override them for any other.
 
 ## Working rules
 

@@ -51,3 +51,16 @@ jobs:
       # Sends nothing: there is no client, token or endpoint involved.
       - name: Payload dump builds
         run: npm run payload:dump -- --lines 1
+
+      # A handler that does not bundle is a deploy-time failure, and deploys are
+      # manual — so catch it here instead.
+      - name: Lambda bundles build
+        run: npm run build:lambdas
+
+      - name: SAM template is valid
+        run: |
+          if command -v sam >/dev/null 2>&1; then
+            sam validate --lint
+          else
+            pip install --quiet aws-sam-cli && sam validate --lint
+          fi
