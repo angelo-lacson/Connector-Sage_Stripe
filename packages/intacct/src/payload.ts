@@ -7,10 +7,10 @@
  *
  * Field mapping follows the spec's CSV→REST table:
  *   DATE        → postingDate            (batch window end)
- *   DESCRIPTION → description
- *   MEMO        → lines[].memo           (the invoice date)
+ *   DESCRIPTION → description            (header)
+ *   MEMO        → lines[].description    (invoice date; REST rejects `memo`)
  *   ACCT_NO     → lines[].glAccount.id
- *   DEBIT/CREDIT→ lines[].txnType + txnAmount
+ *   DEBIT/CREDIT→ lines[].txnType + txnAmount (string decimals, e.g. "950.00")
  *   LOCATION_ID → lines[].dimensions.location.id
  *   GLENTRY_CUSTOMERID → lines[].dimensions.customer.id
  *   GLENTRY_ITEMID     → lines[].dimensions.item.id
@@ -23,12 +23,12 @@
  * - `REVERSEDATE` / `REFERENCE_NO` / `DOCUMENT` — empty on every reference
  *   row (Q4 pending confirmation that this holds beyond the Dec batch).
  *
- * UNVERIFIED against the live sandbox (blocked on its URL + company ID):
- * - the exact resource path and response envelope;
- * - whether `memo` accepts ISO dates or wants MM/DD/YYYY like the CSV;
- * - the spec's note that batches >50 lines need Intacct's bulk/async API —
- *   whether that applies to lines *within* one entry is unknown, so this
- *   module does no chunking yet.
+ * Verified against emsofttech-imp (2026-08-12 smoke JE 1945):
+ * - path `POST /objects/general-ledger/journal-entry`
+ * - `txnAmount` must be a string; line memo field is `description`
+ *
+ * Still open: whether batches >50 lines need Intacct's bulk/async API —
+ * this module does no chunking yet.
  */
 
 import { formatCents, type JournalLine } from '@stripe-sage/core';
@@ -46,9 +46,13 @@ export interface IntacctJournalLinePayload {
   readonly [custom: string]: unknown;
   readonly glAccount: { readonly id: string };
   readonly txnType: 'debit' | 'credit';
-  /** Decimal amount, always ≥ 0; side is carried by txnType. */
-  readonly txnAmount: number;
-  readonly memo: string;
+  /**
+   * Decimal amount as a string (always ≥ 0); side is carried by txnType.
+   * Intacct REST rejects numeric JSON for this field (expects string).
+   */
+  readonly txnAmount: string;
+  /** Line memo / invoice date. REST field is `description`, not `memo`. */
+  readonly description: string;
   readonly dimensions: {
     readonly location: { readonly id: string };
     readonly customer: { readonly id: string };
@@ -110,10 +114,9 @@ function toLinePayload(line: JournalLine, opts: PayloadOptions): IntacctJournalL
     ...serviceProvider,
     glAccount: { id: line.accountNo },
     txnType: isDebit ? 'debit' : 'credit',
-    // Integer cents → exact 2-dp decimal. Number(formatCents(...)) round-trips
-    // exactly for any 2-dp value in range; float arithmetic never touches it.
-    txnAmount: Number(formatCents(cents)),
-    memo: line.memo,
+    // Integer cents → exact 2-dp decimal string. REST requires a string type.
+    txnAmount: formatCents(cents),
+    description: line.memo,
     dimensions: {
       location: { id: line.locationId },
       customer: { id: line.customerId },

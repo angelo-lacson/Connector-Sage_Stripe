@@ -37,8 +37,8 @@ describe('toJournalEntryPayload', () => {
         {
           glAccount: { id: '11001' },
           txnType: 'debit',
-          txnAmount: 950,
-          memo: '2025-12-29',
+          txnAmount: '950.00',
+          description: '2025-12-29',
           dimensions: {
             location: { id: '200' },
             customer: { id: 'cus_SH9CoQSncoMm6I' },
@@ -48,8 +48,8 @@ describe('toJournalEntryPayload', () => {
         {
           glAccount: { id: '23000' },
           txnType: 'debit',
-          txnAmount: 445,
-          memo: '2025-12-29',
+          txnAmount: '445.00',
+          description: '2025-12-29',
           dimensions: {
             location: { id: '200' },
             customer: { id: 'cus_SH9CoQSncoMm6I' },
@@ -59,8 +59,8 @@ describe('toJournalEntryPayload', () => {
         {
           glAccount: { id: '23000' },
           txnType: 'credit',
-          txnAmount: 1395,
-          memo: '2025-12-29',
+          txnAmount: '1395.00',
+          description: '2025-12-29',
           dimensions: {
             location: { id: '200' },
             customer: { id: 'cus_SH9CoQSncoMm6I' },
@@ -83,7 +83,11 @@ describe('toJournalEntryPayload', () => {
       expect(line['SERVICE_PROVIDER']).toBe('Castle Mazda Downers Grove');
     }
     // The rest of the line is untouched by the opt-in.
-    expect(payload.lines[0]).toMatchObject({ glAccount: { id: '11001' }, txnType: 'debit', txnAmount: 950 });
+    expect(payload.lines[0]).toMatchObject({
+      glAccount: { id: '11001' },
+      txnType: 'debit',
+      txnAmount: '950.00',
+    });
   });
 
   it('renders awkward cent values exactly', () => {
@@ -103,7 +107,7 @@ describe('toJournalEntryPayload', () => {
       CTX,
     );
     const amounts = toJournalEntryPayload(lines).lines.map((l) => l.txnAmount);
-    expect(amounts).toEqual([866.67, 133.33, 1000]);
+    expect(amounts).toEqual(['866.67', '133.33', '1000.00']);
   });
 
   it('rejects an empty batch and mixed-batch lines', () => {
