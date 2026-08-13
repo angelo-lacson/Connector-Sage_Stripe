@@ -96,4 +96,31 @@ describe('IntacctClient', () => {
       status: 400,
     });
   });
+
+  it('lists AR invoices over GET even when dry-run is on', async () => {
+    const { impl, calls } = fakeFetch(200, {
+      'ia::result': [
+        {
+          key: '36',
+          customer: { id: 'cus_x' },
+          state: 'posted',
+          invoiceDate: '2026-08-13',
+          currency: 'USD',
+          lines: [],
+        },
+      ],
+    });
+    const client = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      dryRun: true,
+      fetchImpl: impl,
+    });
+
+    const invoices = await client.listArInvoices({ top: 10 });
+    expect(invoices[0]?.id).toBe('36');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toContain('/objects/accounts-receivable/invoice');
+    expect(calls[0]!.init.method).toBe('GET');
+  });
 });

@@ -199,3 +199,50 @@ describe('worker — closing a batch window', () => {
     expect(outcome.claimedLines).toBe(1);
   });
 });
+
+describe('worker — Sage → Stripe collection', () => {
+  it('dry-run by default: builds the Stripe payload and releases the claim', async () => {
+    const outcome = (await handler({
+      mode: 'sage-to-stripe',
+      invoices: [
+        {
+          id: '36',
+          number: 'INV-36',
+          customerId: 'cus_demo',
+          state: 'posted',
+          invoiceDate: '2026-08-13',
+          currency: 'usd',
+          locationId: '200',
+          lines: [{ id: '1', itemCode: 'PR-003', description: 'Online Offer', amount: '500.00' }],
+        },
+      ],
+    })) as { created: number; dryRunCount: number; failed: number; results: { status: string }[] };
+
+    expect(outcome.created).toBe(0);
+    expect(outcome.dryRunCount).toBe(1);
+    expect(outcome.failed).toBe(0);
+    expect(outcome.results[0]?.status).toBe('dry-run');
+    expect(ledgerCalls).toEqual(['claim:1:sage-to-stripe', 'release:1']);
+  });
+
+  it('records an unmapped Sage customer as a failed item rather than crashing the run', async () => {
+    const outcome = (await handler({
+      mode: 'sage-to-stripe',
+      invoices: [
+        {
+          id: '1',
+          number: 'INV-1',
+          customerId: 'C-NOPE',
+          state: 'posted',
+          invoiceDate: '2026-08-13',
+          currency: 'usd',
+          lines: [{ id: '1', description: 'x', amount: '1.00' }],
+        },
+      ],
+    })) as { failed: number; results: { code?: string }[] };
+
+    expect(outcome.failed).toBe(1);
+    expect(outcome.results[0]?.code).toBe('SAGE_UNMAPPED_CUSTOMER');
+    expect(ledgerCalls).toEqual([]);
+  });
+});

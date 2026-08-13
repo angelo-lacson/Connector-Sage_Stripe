@@ -1,12 +1,14 @@
 /**
- * Worker Lambda. Two modes, one function — same shape as the reference
+ * Worker Lambda. Three modes, one function — same shape as the reference
  * project's worker, so there is one place to look for anything that touches the
  * ledger.
  *
  * - `invoice` (from SQS): record the invoice against its batch window. Cheap,
  *   idempotent, no accounting.
  * - `batch` (from the schedule, or invoked manually): assemble the window, build
- *   the journal entry and post it.
+ *   the journal entry and post it (Leg A, Stripe → Sage).
+ * - `sage-to-stripe` (invoked manually): poll or accept Sage AR invoices and
+ *   create Stripe invoices to collect payment (Leg B, Sage → Stripe).
  *
  * **SQS partial-batch failure.** The function returns `batchItemFailures` and the
  * event source is configured with `ReportBatchItemFailures`, so one bad message
@@ -17,15 +19,18 @@
  * **Dry run is the default.** `DRY_RUN` must be explicitly `false` to post.
  * `runArBatch` treats a non-posting poster as "release the claims", so a dry run
  * exercises normalisation, window guarding, claiming and building for real, and
- * leaves the ledger exactly as it found it.
+ * leaves the ledger exactly as it found it. Leg B does the same against Stripe.
  */
 
 import {
   invoiceDateOfUtc,
   runArBatch,
+  runSageToStripe,
   windowById,
   windowFor,
   type ArBatchOutcome,
+  type SageArInvoice,
+  type SageToStripeOutcome,
   type StripeInvoice,
 } from '@stripe-sage/core';
 import {
@@ -39,8 +44,9 @@ import {
   type SecretBag,
 } from '@stripe-sage/aws';
 import { asJournalPoster, IntacctClient, StaticTokenProvider, tokenProviderFromConfig } from '@stripe-sage/intacct';
+import { StripeInvoiceClient } from '@stripe-sage/stripe';
 
-import { normalizeConfigFrom, tenantFrom } from './config.js';
+import { customerMapFrom, normalizeConfigFrom, tenantFrom } from './config.js';
 
 interface SqsRecord {
   readonly messageId?: string;
@@ -50,6 +56,12 @@ interface LambdaEvent {
   readonly Records?: SqsRecord[];
   readonly mode?: string;
   readonly windowId?: string;
+  /** Leg B: fetch this Intacct AR invoice key. */
+  readonly sageInvoiceKey?: string;
+  /** Leg B: skip the Intacct poll and process these invoices (tests / demo). */
+  readonly invoices?: readonly SageArInvoice[];
+  /** Leg B: how many recent AR invoices to list when polling. */
+  readonly top?: number;
 }
 
 interface InvoiceMessage {
@@ -111,11 +123,27 @@ async function runBatch(bag: SecretBag, windowId: string): Promise<ArBatchOutcom
     };
   }
 
+  const outcome = await runArBatch(
+    events.map((e) => e.invoice),
+    windowById(windowId),
+    {
+      normalize: normalizeConfigFrom(bag),
+      tenant: tenantFrom(bag),
+      ledger: postingLedger(bag),
+      poster: asJournalPoster(intacctClient(bag, dryRun)),
+    },
+  );
+
+  log.info('batch_completed', { dryRun, ...outcome });
+  return outcome;
+}
+
+function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
+  // Neither token is read in a dry-run write: the client returns before it
+  // builds a request. Live runs prefer OAuth client-credentials (auto-refresh);
+  // a static Bearer is only the fallback when Client ID/secret/username are unset.
   const baseUrl = dryRun ? (pick(bag, 'INTACCT_BASE_URL', '') ?? '') : require_(bag, 'INTACCT_BASE_URL');
-  const client = new IntacctClient({
-    // Neither is read in a dry run: the client returns before it builds a
-    // request. Live runs prefer OAuth client-credentials (auto-refresh); a
-    // static Bearer is only the fallback when Client ID/secret/username are unset.
+  return new IntacctClient({
     baseUrl,
     tokenProvider: dryRun
       ? new StaticTokenProvider('')
@@ -131,20 +159,49 @@ async function runBatch(bag: SecretBag, windowId: string): Promise<ArBatchOutcom
       serviceProviderField: pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD'),
     },
   });
+}
 
-  const outcome = await runArBatch(
-    events.map((e) => e.invoice),
-    windowById(windowId),
-    {
-      normalize: normalizeConfigFrom(bag),
-      tenant: tenantFrom(bag),
-      ledger: postingLedger(bag),
-      poster: asJournalPoster(client),
+/**
+ * Leg B. Dry-run still reads Sage (a GET is not a financial write) unless the
+ * caller already supplied `invoices`. Stripe writes are suppressed until
+ * `DRY_RUN=false` and `STRIPE_SECRET_KEY` is set.
+ */
+async function runSageToStripeMode(bag: SecretBag, event: LambdaEvent): Promise<SageToStripeOutcome> {
+  const dryRun = isDryRun(bag);
+  const invoices = await loadSageInvoices(bag, event);
+  const daysRaw = pick(bag, 'SAGE_TO_STRIPE_DAYS_UNTIL_DUE', '30') ?? '30';
+  const daysUntilDue = Number(daysRaw);
+  const send = (pick(bag, 'SAGE_TO_STRIPE_SEND', 'false') ?? 'false').trim().toLowerCase() === 'true';
+
+  const outcome = await runSageToStripe(invoices, {
+    normalize: {
+      customerMap: customerMapFrom(bag),
+      locationId: tenantFrom(bag).locationId,
     },
-  );
+    ledger: postingLedger(bag),
+    poster: new StripeInvoiceClient({
+      secretKey: dryRun ? (pick(bag, 'STRIPE_SECRET_KEY', '') ?? '') : require_(bag, 'STRIPE_SECRET_KEY'),
+      dryRun,
+      daysUntilDue: Number.isFinite(daysUntilDue) && daysUntilDue > 0 ? daysUntilDue : 30,
+      send,
+    }),
+  });
 
-  log.info('batch_completed', { dryRun, ...outcome });
+  log.info('sage_to_stripe_completed', { dryRun, ...outcome, results: outcome.results });
   return outcome;
+}
+
+async function loadSageInvoices(
+  bag: SecretBag,
+  event: LambdaEvent,
+): Promise<readonly SageArInvoice[]> {
+  if (event.invoices !== undefined) return event.invoices;
+
+  const client = intacctClient(bag, false);
+  if (event.sageInvoiceKey !== undefined && event.sageInvoiceKey !== '') {
+    return [await client.getArInvoice(event.sageInvoiceKey)];
+  }
+  return client.listArInvoices({ top: event.top ?? 50 });
 }
 
 async function dispatch(bag: SecretBag, payload: LambdaEvent): Promise<unknown> {
@@ -154,6 +211,9 @@ async function dispatch(bag: SecretBag, payload: LambdaEvent): Promise<unknown> 
   }
   if (mode === 'batch') {
     return runBatch(bag, targetWindowId(payload));
+  }
+  if (mode === 'sage-to-stripe') {
+    return runSageToStripeMode(bag, payload);
   }
   throw new Error(`Unsupported mode: ${mode}`);
 }

@@ -8,6 +8,7 @@
   "dependencies": {
     "@stripe-sage/aws": "*",
     "@stripe-sage/core": "*",
-    "@stripe-sage/intacct": "*"
+    "@stripe-sage/intacct": "*",
+    "@stripe-sage/stripe": "*"
   }
 }

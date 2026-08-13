@@ -49,15 +49,27 @@ export function statusRuleFrom(bag: SecretBag): InvoiceStatusRule {
  * an invented item code on a journal entry.
  */
 export function itemMapFrom(bag: SecretBag): Map<string, string> {
-  const raw = pick(bag, 'ITEM_MAP_JSON', '{}') ?? '{}';
+  return jsonObjectMap(bag, 'ITEM_MAP_JSON');
+}
+
+/**
+ * Sage customer id → Stripe `cus_*`. Empty is allowed: then only Sage
+ * customers already keyed as `cus_*` (AutoHub's identity) collect.
+ */
+export function customerMapFrom(bag: SecretBag): Map<string, string> {
+  return jsonObjectMap(bag, 'CUSTOMER_MAP_JSON');
+}
+
+function jsonObjectMap(bag: SecretBag, name: string): Map<string, string> {
+  const raw = pick(bag, name, '{}') ?? '{}';
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new ConfigError('ITEM_MAP_JSON is not valid JSON');
+    throw new ConfigError(`${name} is not valid JSON`);
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new ConfigError('ITEM_MAP_JSON must be a JSON object of id → item code');
+    throw new ConfigError(`${name} must be a JSON object of id → id`);
   }
   return new Map(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v)]));
 }

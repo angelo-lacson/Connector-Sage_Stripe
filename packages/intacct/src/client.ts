@@ -11,7 +11,8 @@
  */
 
 import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
-import type { JournalLine } from '@stripe-sage/core';
+import type { JournalLine, SageArInvoice } from '@stripe-sage/core';
+import { arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceList, type ArInvoiceListQuery } from './ar-invoice.js';
 
 /** Auth port. Prefer `ClientCredentialsTokenProvider` for live tenants. */
 export interface AccessTokenProvider {
@@ -88,6 +89,36 @@ export class IntacctClient {
 
     const body: unknown = text === '' ? undefined : JSON.parse(text);
     return { posted: true, payload, intacctRef: extractRef(body), response: body };
+  }
+
+  /**
+   * Reads always hit the network, even when `dryRun` is set. Dry-run only
+   * suppresses writes (journal-entry POST). Leg B needs a live Sage list to
+   * build the Stripe payload for review.
+   */
+  async getJson(path: string): Promise<unknown> {
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const token = await this.config.tokenProvider.accessToken();
+    const response = await doFetch(`${this.config.baseUrl}${path}`, {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'application/json',
+      },
+    });
+    const text = await response.text();
+    if (!response.ok) throw new IntacctHttpError(response.status, text);
+    return text === '' ? undefined : JSON.parse(text);
+  }
+
+  async listArInvoices(query: ArInvoiceListQuery = {}): Promise<SageArInvoice[]> {
+    const body = await this.getJson(arInvoiceListPath(query));
+    return parseArInvoiceList(body);
+  }
+
+  async getArInvoice(key: string): Promise<SageArInvoice> {
+    const body = await this.getJson(arInvoicePath(key));
+    return parseArInvoice(body);
   }
 }
 

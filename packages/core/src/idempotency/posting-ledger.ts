@@ -36,8 +36,8 @@
  *   work; the port semantics above do not change.
  */
 
-/** Grows as the activity/payout entries come into scope. */
-export type JeTemplate = 'GL-AR';
+/** Grows as the activity/payout entries and reverse flow come into scope. */
+export type JeTemplate = 'GL-AR' | 'SAGE-STRIPE';
 
 export type LedgerState = 'pending' | 'posted';
 
