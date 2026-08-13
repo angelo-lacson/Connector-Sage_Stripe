@@ -214,6 +214,23 @@ describe('invoice status rule (Q13, unresolved)', () => {
     expect(normalizeStripeInvoice(invoice(), { ...UTC_CONFIG, invoiceStatusRule: postEveryStatus })).toHaveLength(1);
     expect(normalizeStripeInvoice(invoice(), { ...UTC_CONFIG, invoiceStatusRule: postPaidAndOpenOnly })).toEqual([]);
   });
+
+  it('maps catalog ids from pricing.price_details when price is omitted (2024+ invoices API)', () => {
+    const modern = invoice({
+      lines: {
+        data: [
+          {
+            id: 'il_modern',
+            amount: 50000,
+            currency: 'usd',
+            pricing: { price_details: { price: 'price_castle007', product: 'prod_unused' } },
+          },
+        ],
+      },
+    });
+    const [input] = normalizeStripeInvoice(modern, UTC_CONFIG);
+    expect(input).toMatchObject({ stripeLineId: 'il_modern', itemCode: 'PR-007', grossCents: 50000 });
+  });
 });
 
 describe('invoice date timezone (Q1, ruled UTC on 3 Aug 2026)', () => {

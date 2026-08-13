@@ -77,7 +77,18 @@ export interface StripeInvoiceLine {
   readonly amount: number;
   readonly currency: string;
   readonly discount_amounts?: readonly { readonly amount: number }[];
+  /** Legacy Invoice API: `price.id` / `price.product`. */
   readonly price?: { readonly id: string; readonly product: string } | null;
+  /**
+   * Invoices API 2024+: catalog ids live under `pricing.price_details`.
+   * Webhook payloads from newer API versions omit `price`.
+   */
+  readonly pricing?: {
+    readonly price_details?: {
+      readonly price?: string;
+      readonly product?: string;
+    };
+  };
 }
 
 /**
@@ -241,13 +252,15 @@ export function normalizeStripeInvoice(
       }
     }
 
+    const priceId = line.price?.id ?? line.pricing?.price_details?.price;
+    const productId = line.price?.product ?? line.pricing?.price_details?.product;
     const itemCode =
-      (line.price?.id !== undefined ? config.itemMap.get(line.price.id) : undefined) ??
-      (line.price?.product !== undefined ? config.itemMap.get(line.price.product) : undefined);
+      (priceId !== undefined ? config.itemMap.get(priceId) : undefined) ??
+      (productId !== undefined ? config.itemMap.get(productId) : undefined);
     if (itemCode === undefined) {
       throw new NormalizeError(
         'NORM_UNMAPPED_ITEM',
-        `${where}: no item mapping for price ${line.price?.id ?? '(none)'} / product ${line.price?.product ?? '(none)'}`,
+        `${where}: no item mapping for price ${priceId ?? '(none)'} / product ${productId ?? '(none)'}`,
       );
     }
 
