@@ -47,7 +47,7 @@ describe('ClientCredentialsTokenProvider', () => {
   it('refetches after the skew window', async () => {
     let now = 1_000_000;
     let n = 0;
-    const impl = ((url: string | URL | Request, init?: RequestInit) => {
+    const impl = (() => {
       n += 1;
       return Promise.resolve(
         Response.json({ access_token: `tok-${String(n)}`, expires_in: 1000, token_type: 'Bearer' }),

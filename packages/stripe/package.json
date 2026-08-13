@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stripe-facing edge: webhook signature verification and event classification. No Stripe SDK — raw crypto and structural parsing only.",
+  "description": "Stripe-facing edge: webhook signature verification, event classification, and invoice create/finalize for Leg B. No Stripe SDK — raw crypto, form-encoded fetch, and structural parsing only.",
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts"
