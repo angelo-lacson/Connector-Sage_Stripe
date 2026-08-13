@@ -13,12 +13,12 @@
 import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
 import type { JournalLine } from '@stripe-sage/core';
 
-/** Auth port. OAuth client-credentials impl lands once the flow is confirmed. */
+/** Auth port. Prefer `ClientCredentialsTokenProvider` for live tenants. */
 export interface AccessTokenProvider {
   accessToken(): Promise<string>;
 }
 
-/** For a manually-issued sandbox token; never for production credentials. */
+/** Static Bearer — tests, or emergency fallback when OAuth creds are unset. */
 export class StaticTokenProvider implements AccessTokenProvider {
   constructor(private readonly token: string) {}
   accessToken(): Promise<string> {

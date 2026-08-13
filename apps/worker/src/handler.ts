@@ -38,7 +38,7 @@ import {
   require_,
   type SecretBag,
 } from '@stripe-sage/aws';
-import { asJournalPoster, IntacctClient, StaticTokenProvider } from '@stripe-sage/intacct';
+import { asJournalPoster, IntacctClient, StaticTokenProvider, tokenProviderFromConfig } from '@stripe-sage/intacct';
 
 import { normalizeConfigFrom, tenantFrom } from './config.js';
 
@@ -111,14 +111,21 @@ async function runBatch(bag: SecretBag, windowId: string): Promise<ArBatchOutcom
     };
   }
 
+  const baseUrl = dryRun ? (pick(bag, 'INTACCT_BASE_URL', '') ?? '') : require_(bag, 'INTACCT_BASE_URL');
   const client = new IntacctClient({
     // Neither is read in a dry run: the client returns before it builds a
-    // request. They are still required for a live run, and `require_` would fail
-    // the invocation loudly rather than post nowhere.
-    baseUrl: dryRun ? (pick(bag, 'INTACCT_BASE_URL', '') ?? '') : require_(bag, 'INTACCT_BASE_URL'),
-    tokenProvider: new StaticTokenProvider(
-      dryRun ? '' : require_(bag, 'INTACCT_ACCESS_TOKEN'),
-    ),
+    // request. Live runs prefer OAuth client-credentials (auto-refresh); a
+    // static Bearer is only the fallback when Client ID/secret/username are unset.
+    baseUrl,
+    tokenProvider: dryRun
+      ? new StaticTokenProvider('')
+      : tokenProviderFromConfig({
+          baseUrl,
+          clientId: pick(bag, 'INTACCT_CLIENT_ID'),
+          clientSecret: pick(bag, 'INTACCT_CLIENT_SECRET'),
+          username: pick(bag, 'INTACCT_USERNAME'),
+          staticAccessToken: pick(bag, 'INTACCT_ACCESS_TOKEN'),
+        }),
     dryRun,
     payload: {
       serviceProviderField: pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD'),
