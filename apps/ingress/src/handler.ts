@@ -1,35 +1,39 @@
 /**
- * Webhook Lambda. Verifies that a request really came from Stripe, works out
- * which batch window the invoice belongs to, and puts it on the queue.
+ * Webhook Lambda. Verifies the caller, classifies the event, and queues work.
+ * No accounting happens here — Stripe and Intacct both retry slow or non-2xx
+ * responses, so anything that talks to Sage or Stripe belongs on the worker.
  *
- * It deliberately does no accounting work. Stripe expects a response in
- * seconds and retries anything that is slow or non-2xx, so anything that could
- * be slow or could fail transiently belongs in the worker, behind a queue with
- * a dead-letter queue. Same split as `AI-Call-Logger-EventDriven`.
+ * Routes:
+ * - `POST /stripe/webhook` — invoice.finalized → queue `mode: invoice`
+ * - `POST /intacct/webhook` — posted AR invoice → queue `mode: sage-to-stripe`
  *
- * Response codes are chosen for how Stripe reacts to them:
- *
+ * Response codes (both providers retry on 5xx / some 4xx):
  * - `202` accepted and queued.
- * - `200` verified but not an event we act on. Still a success, because a 4xx
- *   would make Stripe retry an event we will never want.
- * - `401` signature verification failed. Stripe retries, which is right: a
- *   rotated endpoint secret is a real, recoverable misconfiguration.
- * - `400` genuinely malformed body. Retrying identical bytes cannot help, and
- *   Stripe stops after its schedule rather than looping forever.
- * - `500` our fault — queue unreachable, config missing. Stripe retries.
+ * - `200` verified but not an event we act on (do not retry forever).
+ * - `401` shared-secret / signature failed.
+ * - `400` malformed body. Retrying identical bytes cannot help.
+ * - `500` our fault — queue unreachable, config missing.
  *
- * The signature is computed over the **raw** body. API Gateway may deliver it
- * base64-encoded, so decoding has to happen before verification and the parsed
- * object must never be re-serialised first: re-serialising changes the bytes and
- * every signature would fail.
+ * Stripe signatures are computed over the **raw** body. API Gateway may deliver
+ * it base64-encoded, so decoding happens before verification.
  */
 
 import { invoiceDateOfUtc, windowFor } from '@stripe-sage/core';
-import { log, loadSecrets, QueuePublisher, require_ } from '@stripe-sage/aws';
+import { log, loadSecrets, QueuePublisher, require_, type SecretBag } from '@stripe-sage/aws';
 import { classifyStripeEvent, verifyStripeSignature, WebhookError } from '@stripe-sage/stripe';
+import {
+  classifyIntacctWebhookFields,
+  IntacctWebhookError,
+  parseIntacctWebhookBody,
+  presentedIntacctWebhookSecret,
+  verifyIntacctWebhookSecret,
+} from '@stripe-sage/intacct';
 
 interface ApiGatewayEvent {
+  readonly rawPath?: string;
+  readonly requestContext?: { readonly http?: { readonly path?: string } };
   readonly headers?: Record<string, string | undefined>;
+  readonly queryStringParameters?: Record<string, string | undefined>;
   readonly body?: string | null;
   readonly isBase64Encoded?: boolean;
 }
@@ -62,57 +66,37 @@ function rawBody(event: ApiGatewayEvent): string {
   return event.isBase64Encoded === true ? Buffer.from(body, 'base64').toString('utf8') : body;
 }
 
+function requestPath(event: ApiGatewayEvent): string {
+  return event.rawPath ?? event.requestContext?.http?.path ?? '/stripe/webhook';
+}
+
 let publisher: QueuePublisher | undefined;
 
 export async function handler(event: ApiGatewayEvent): Promise<ApiGatewayResult> {
   try {
     const secrets = await loadSecrets();
     const body = rawBody(event);
+    const path = requestPath(event);
 
-    verifyStripeSignature({
-      payload: body,
-      signatureHeader: header(event, 'stripe-signature'),
-      secret: require_(secrets, 'STRIPE_WEBHOOK_SECRET'),
-      nowEpochSeconds: Math.floor(Date.now() / 1000),
-    });
-
-    const decision = classifyStripeEvent(body);
-    if (decision.kind === 'ignored') {
-      log.info('webhook_ignored', { eventId: decision.eventId, eventType: decision.eventType });
-      return reply(200, { accepted: true, acted: false, eventType: decision.eventType });
+    if (path.includes('/intacct/webhook')) {
+      return await handleIntacct(event, secrets, body);
     }
-
-    // Window is assigned here, at ingest, so a late event lands in the window it
-    // belongs to. This must use the same date rule as the normalizer; if it ever
-    // drifts, the orchestrator's window guard rejects the batch rather than
-    // posting into the wrong period.
-    const windowId = windowFor(invoiceDateOfUtc(decision.invoice.created)).id;
-
-    publisher ??= new QueuePublisher();
-    const messageId = await publisher.enqueue({
-      mode: 'invoice',
-      eventId: decision.eventId,
-      invoiceId: decision.invoice.id,
-      windowId,
-      invoice: decision.invoice,
-    });
-
-    log.info('webhook_enqueued', {
-      eventId: decision.eventId,
-      invoiceId: decision.invoice.id,
-      windowId,
-      sqsMessageId: messageId,
-    });
-    return reply(202, { accepted: true, acted: true, windowId });
+    return await handleStripe(event, secrets, body);
   } catch (error) {
     if (error instanceof WebhookError) {
-      // Body and signature are deliberately not logged: the body is customer
-      // financial data and the signature is a shared-secret artefact.
       if (error.code === 'WEBHOOK_BAD_EVENT') {
         log.warn('webhook_malformed', { code: error.code, message: error.message });
         return reply(400, { accepted: false, error: 'Malformed event' });
       }
       log.warn('webhook_rejected', { code: error.code });
+      return reply(401, { accepted: false, error: 'Unauthorized' });
+    }
+    if (error instanceof IntacctWebhookError) {
+      if (error.code === 'INTACCT_WEBHOOK_BAD_EVENT') {
+        log.warn('intacct_webhook_malformed', { code: error.code, message: error.message });
+        return reply(400, { accepted: false, error: 'Malformed event' });
+      }
+      log.warn('intacct_webhook_rejected', { code: error.code });
       return reply(401, { accepted: false, error: 'Unauthorized' });
     }
 
@@ -121,4 +105,76 @@ export async function handler(event: ApiGatewayEvent): Promise<ApiGatewayResult>
     });
     return reply(500, { accepted: false, error: 'Internal processing error' });
   }
+}
+
+async function handleStripe(
+  event: ApiGatewayEvent,
+  secrets: SecretBag,
+  body: string,
+): Promise<ApiGatewayResult> {
+  verifyStripeSignature({
+    payload: body,
+    signatureHeader: header(event, 'stripe-signature'),
+    secret: require_(secrets, 'STRIPE_WEBHOOK_SECRET'),
+    nowEpochSeconds: Math.floor(Date.now() / 1000),
+  });
+
+  const decision = classifyStripeEvent(body);
+  if (decision.kind === 'ignored') {
+    log.info('webhook_ignored', { eventId: decision.eventId, eventType: decision.eventType });
+    return reply(200, { accepted: true, acted: false, eventType: decision.eventType });
+  }
+
+  const windowId = windowFor(invoiceDateOfUtc(decision.invoice.created)).id;
+
+  publisher ??= new QueuePublisher();
+  const messageId = await publisher.enqueue({
+    mode: 'invoice',
+    eventId: decision.eventId,
+    invoiceId: decision.invoice.id,
+    windowId,
+    invoice: decision.invoice,
+  });
+
+  log.info('webhook_enqueued', {
+    eventId: decision.eventId,
+    invoiceId: decision.invoice.id,
+    windowId,
+    sqsMessageId: messageId,
+  });
+  return reply(202, { accepted: true, acted: true, windowId });
+}
+
+async function handleIntacct(
+  event: ApiGatewayEvent,
+  secrets: SecretBag,
+  body: string,
+): Promise<ApiGatewayResult> {
+  const fields = parseIntacctWebhookBody(body);
+  verifyIntacctWebhookSecret(
+    presentedIntacctWebhookSecret({
+      headers: event.headers ?? {},
+      query: event.queryStringParameters,
+      bodyFields: fields,
+    }),
+    require_(secrets, 'INTACCT_WEBHOOK_SECRET'),
+  );
+
+  const decision = classifyIntacctWebhookFields(fields);
+  if (decision.kind === 'ignored') {
+    log.info('intacct_webhook_ignored', { reason: decision.reason });
+    return reply(200, { accepted: true, acted: false });
+  }
+
+  publisher ??= new QueuePublisher();
+  const messageId = await publisher.enqueue({
+    mode: 'sage-to-stripe',
+    sageInvoiceKey: decision.sageInvoiceKey,
+  });
+
+  log.info('intacct_webhook_enqueued', {
+    sageInvoiceKey: decision.sageInvoiceKey,
+    sqsMessageId: messageId,
+  });
+  return reply(202, { accepted: true, acted: true, sageInvoiceKey: decision.sageInvoiceKey });
 }

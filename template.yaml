@@ -2,8 +2,9 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >-
   Stripe → Sage Intacct connector. A thin webhook Lambda verifies Stripe
-  signatures and queues invoices; a worker Lambda records them and, when a batch
-  window closes, builds and posts the AR journal entry.
+  signatures and queues invoices; a worker Lambda records each invoice and posts
+  its AR journal to Sage immediately. A weekly schedule remains as optional
+  catch-up and is off by default.
 
 # Follows the house pattern from AI-Call-Logger-EventDriven: webhook/worker
 # split, SQS with a dead-letter queue, one JSON secret in Secrets Manager,
@@ -47,8 +48,16 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'false'
     Description: >-
-      Off by default. Turn on only once the item mapping is confirmed — until
-      then every invoice fails with NORM_UNMAPPED_ITEM by design.
+      Optional weekly catch-up. Stripe invoices post on arrival; leave this off
+      unless you need to replay a whole window.
+
+  DemoDefaultItemCode:
+    Type: String
+    Default: ''
+    Description: >-
+      Demo/sandbox only. Sage item code used when a Stripe line has no mapped
+      price/product (Dashboard and Leg B invoices are often amount-only).
+      Leave empty in production so unmapped catalogue items still fail loud.
 
   AmountDerivation:
     Type: String
@@ -178,6 +187,20 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
+  ConfigTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub stripe-sage-${Stage}-config
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - AttributeName: configKey
+          KeyType: HASH
+      AttributeDefinitions:
+        - AttributeName: configKey
+          AttributeType: S
+
   # ---------------------------------------------------------------------------
   # Functions
   # ---------------------------------------------------------------------------
@@ -185,6 +208,17 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+        AllowMethods:
+          - GET
+          - PUT
+          - POST
+          - OPTIONS
 
   IngressFunction:
     Type: AWS::Serverless::Function
@@ -208,6 +242,12 @@ Resources:
           Properties:
             ApiId: !Ref WebhookApi
             Path: /stripe/webhook
+            Method: POST
+        IntacctWebhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookApi
+            Path: /intacct/webhook
             Method: POST
 
   WorkerFunction:
@@ -235,6 +275,8 @@ Resources:
           TENANT_DEFERRED_REVENUE_ACCOUNT: !Ref TenantDeferredRevenueAccount
           TENANT_LOCATION_ID: !Ref TenantLocationId
           TENANT_SERVICE_PROVIDER_FIELD: !Ref TenantServiceProviderField
+          DEMO_DEFAULT_ITEM_CODE: !Ref DemoDefaultItemCode
+          CONFIG_TABLE_NAME: !Ref ConfigTable
       Policies:
         - AWSSecretsManagerGetSecretValuePolicy:
             SecretArn: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AppSecretName}*
@@ -244,6 +286,8 @@ Resources:
             TableName: !Ref EventTable
         - DynamoDBCrudPolicy:
             TableName: !Ref LedgerTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ConfigTable
       Events:
         QueueEvent:
           Type: SQS
@@ -258,6 +302,77 @@ Resources:
             Schedule: !Ref BatchSchedule
             Enabled: !If [IsBatchScheduleEnabled, true, false]
             Input: '{"mode":"batch"}'
+
+  AdminFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub stripe-sage-admin-${Stage}
+      CodeUri: dist/admin/
+      Handler: handler.handler
+      Timeout: 20
+      MemorySize: 256
+      Environment:
+        Variables:
+          EVENT_TABLE_NAME: !Ref EventTable
+          LEDGER_TABLE_NAME: !Ref LedgerTable
+          CONFIG_TABLE_NAME: !Ref ConfigTable
+          SQS_QUEUE_URL: !Ref ProcessingQueue
+          DLQ_QUEUE_URL: !Ref DeadLetterQueue
+          DRY_RUN: !Ref DryRun
+          AMOUNT_DERIVATION: !Ref AmountDerivation
+          INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
+          TENANT_NAME: !Ref TenantName
+          TENANT_JOURNAL: !Ref TenantJournal
+          TENANT_AR_ACCOUNT: !Ref TenantArAccount
+          TENANT_DEFERRED_REVENUE_ACCOUNT: !Ref TenantDeferredRevenueAccount
+          TENANT_LOCATION_ID: !Ref TenantLocationId
+          TENANT_SERVICE_PROVIDER_FIELD: !Ref TenantServiceProviderField
+          DEMO_DEFAULT_ITEM_CODE: !Ref DemoDefaultItemCode
+          BATCH_SCHEDULE_ENABLED: !Ref BatchScheduleEnabled
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AppSecretName}*
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt ProcessingQueue.QueueName
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LedgerTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ConfigTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - sqs:GetQueueAttributes
+              Resource:
+                - !GetAtt ProcessingQueue.Arn
+                - !GetAtt DeadLetterQueue.Arn
+      Events:
+        AdminApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookApi
+            Path: /admin/{proxy+}
+            Method: ANY
+        DashboardRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookApi
+            Path: /dashboard
+            Method: GET
+        DashboardProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookApi
+            Path: /dashboard/{proxy+}
+            Method: GET
+        SiteRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookApi
+            Path: /
+            Method: GET
 
   # ---------------------------------------------------------------------------
   # Detection
@@ -377,12 +492,22 @@ Outputs:
   WebhookUrl:
     Description: Register this as the Stripe endpoint for invoice.finalized.
     Value: !Sub https://${WebhookApi}.execute-api.${AWS::Region}.amazonaws.com/stripe/webhook
+  IntacctWebhookUrl:
+    Description: >-
+      Sage Intacct Smart Event / Platform HTTP POST target for posted AR invoices.
+      Header X-Intacct-Webhook-Secret must match INTACCT_WEBHOOK_SECRET.
+    Value: !Sub https://${WebhookApi}.execute-api.${AWS::Region}.amazonaws.com/intacct/webhook
   ProcessingQueueUrl:
     Value: !Ref ProcessingQueue
   EventTableName:
     Value: !Ref EventTable
   LedgerTableName:
     Value: !Ref LedgerTable
+  ConfigTableName:
+    Value: !Ref ConfigTable
+  DashboardUrl:
+    Description: Operator dashboard. Sign in with DASHBOARD_TOKEN from the app secret.
+    Value: !Sub https://${WebhookApi}.execute-api.${AWS::Region}.amazonaws.com/dashboard/
   DryRunState:
     Description: Sanity check after deploying — this must read "true" until live posting is approved.
     Value: !Ref DryRun

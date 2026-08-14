@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['node_modules/**', 'dist/**', 'coverage/**'] },
+  { ignores: ['node_modules/**', 'dist/**', 'coverage/**', 'apps/web/**'] },
   js.configs.recommended,
   // Deliberately the non-type-checked rule set. `tsc --noEmit` already runs as a
   // separate check, and the type-aware rules that would add value here

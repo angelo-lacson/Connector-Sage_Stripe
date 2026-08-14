@@ -12,14 +12,19 @@
  */
 
 import { build } from 'esbuild';
-import { mkdirSync, rmSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 
 const apps = [
   { name: 'ingress', entry: 'apps/ingress/src/handler.ts' },
   { name: 'worker', entry: 'apps/worker/src/handler.ts' },
+  { name: 'admin', entry: 'apps/admin/src/handler.ts' },
 ];
 
 rmSync('dist', { recursive: true, force: true });
+
+console.log('building operator dashboard…');
+execSync('npm run build -w @stripe-sage/web', { stdio: 'inherit' });
 
 for (const app of apps) {
   mkdirSync(`dist/${app.name}`, { recursive: true });
@@ -43,3 +48,6 @@ for (const app of apps) {
   const bytes = Object.values(result.metafile.outputs).reduce((n, o) => n + o.bytes, 0);
   console.log(`${app.name.padEnd(8)} ${(bytes / 1024).toFixed(1).padStart(7)} KB  dist/${app.name}/handler.mjs`);
 }
+
+cpSync('apps/web/dist', 'dist/admin/public', { recursive: true });
+console.log('admin UI  copied to dist/admin/public');

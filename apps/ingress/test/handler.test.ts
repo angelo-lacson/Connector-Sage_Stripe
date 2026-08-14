@@ -113,3 +113,67 @@ describe('ingress handler', () => {
     expect(result.body).not.toContain('cus_a');
   });
 });
+
+describe('ingress handler — Intacct AR webhook', () => {
+  beforeEach(() => {
+    __setSecretCache({
+      STRIPE_WEBHOOK_SECRET: SECRET,
+      INTACCT_WEBHOOK_SECRET: 'intacct-secret',
+    });
+  });
+
+  it('queues sage-to-stripe with the Intacct record key', async () => {
+    const body = JSON.stringify({ sageInvoiceKey: '36', state: 'Posted' });
+    const result = await handler({
+      rawPath: '/intacct/webhook',
+      headers: { 'X-Intacct-Webhook-Secret': 'intacct-secret' },
+      body,
+    });
+
+    expect(result.statusCode).toBe(202);
+    expect(enqueued).toEqual([{ mode: 'sage-to-stripe', sageInvoiceKey: '36' }]);
+    expect(result.body).not.toContain('intacct-secret');
+  });
+
+  it('returns 401 when the shared secret is wrong', async () => {
+    const result = await handler({
+      rawPath: '/intacct/webhook',
+      headers: { 'X-Intacct-Webhook-Secret': 'nope' },
+      body: JSON.stringify({ sageInvoiceKey: '36' }),
+    });
+    expect(result.statusCode).toBe(401);
+    expect(enqueued).toEqual([]);
+  });
+
+  it('returns 200 and queues nothing for a non-invoice object', async () => {
+    const result = await handler({
+      rawPath: '/intacct/webhook',
+      headers: { 'x-intacct-webhook-secret': 'intacct-secret' },
+      body: JSON.stringify({ object: 'general-ledger/journal-entry', key: '1' }),
+    });
+    expect(result.statusCode).toBe(200);
+    expect(enqueued).toEqual([]);
+  });
+
+  it('accepts Smart Event form arguments with the secret in the body', async () => {
+    const result = await handler({
+      rawPath: '/intacct/webhook',
+      body: 'sageInvoiceKey=36\nwebhookSecret=intacct-secret',
+    });
+
+    expect(result.statusCode).toBe(202);
+    expect(enqueued).toEqual([{ mode: 'sage-to-stripe', sageInvoiceKey: '36' }]);
+    expect(result.body).not.toContain('intacct-secret');
+  });
+
+  it('accepts the secret as a query parameter', async () => {
+    const result = await handler({
+      rawPath: '/intacct/webhook',
+      queryStringParameters: { secret: 'intacct-secret' },
+      body: 'sageInvoiceKey=36',
+    });
+
+    expect(result.statusCode).toBe(202);
+    expect(enqueued).toEqual([{ mode: 'sage-to-stripe', sageInvoiceKey: '36' }]);
+  });
+});

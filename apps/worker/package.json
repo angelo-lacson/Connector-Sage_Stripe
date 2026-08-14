@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Worker Lambda: record invoices from the queue, and build and post the batch when a window closes.",
+  "description": "Worker Lambda: record each queued invoice and post its AR journal to Sage immediately.",
   "main": "src/handler.ts",
   "dependencies": {
     "@stripe-sage/aws": "*",

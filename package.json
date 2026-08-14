@@ -21,6 +21,7 @@
     "docs:pdf": "google-chrome --headless --disable-gpu --no-sandbox --no-pdf-header-footer --print-to-pdf=docs/Stripe-Sage-Connector-Plain-Language-Guide.pdf \"file://$PWD/docs/plain-language-guide.html\"",
     "payload:dump": "tsx scripts/dump-payload.ts",
     "build:lambdas": "node scripts/build-lambdas.mjs",
+    "dashboard:dev": "npm run dev -w @stripe-sage/web",
     "sam:validate": "sam validate --lint"
   },
   "devDependencies": {

@@ -1,0 +1,12 @@
+{
+  "name": "@stripe-sage/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Operator dashboard API + static SPA. Token-gated; no accounting writes except enqueueing existing work.",
+  "main": "src/handler.ts",
+  "dependencies": {
+    "@stripe-sage/aws": "*",
+    "@stripe-sage/core": "*"
+  }
+}

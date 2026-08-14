@@ -12,7 +12,7 @@
 
 import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
 import type { JournalLine, SageArInvoice } from '@stripe-sage/core';
-import { arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceList, type ArInvoiceListQuery } from './ar-invoice.js';
+import { arInvoiceLineListPath, arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceLines, parseArInvoiceList, withParsedLines, type ArInvoiceListQuery } from './ar-invoice.js';
 
 /** Auth port. Prefer `ClientCredentialsTokenProvider` for live tenants. */
 export interface AccessTokenProvider {
@@ -113,12 +113,28 @@ export class IntacctClient {
 
   async listArInvoices(query: ArInvoiceListQuery = {}): Promise<SageArInvoice[]> {
     const body = await this.getJson(arInvoiceListPath(query));
-    return parseArInvoiceList(body);
+    const invoices = parseArInvoiceList(body);
+    return Promise.all(invoices.map((invoice) => this.attachLines(invoice)));
   }
 
   async getArInvoice(key: string): Promise<SageArInvoice> {
     const body = await this.getJson(arInvoicePath(key));
-    return parseArInvoice(body);
+    return this.attachLines(parseArInvoice(body));
+  }
+
+  /**
+   * REST v1 cannot `$expand` lines onto the invoice. A missing or unknown
+   * line object is not fatal: the header total is enough to collect.
+   */
+  private async attachLines(invoice: SageArInvoice): Promise<SageArInvoice> {
+    if (invoice.lines.length > 0) return invoice;
+    try {
+      const body = await this.getJson(arInvoiceLineListPath(invoice.id));
+      return withParsedLines(invoice, parseArInvoiceLines(body));
+    } catch (error) {
+      if (error instanceof IntacctHttpError) return invoice;
+      throw error;
+    }
   }
 }
 

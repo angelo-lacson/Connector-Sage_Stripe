@@ -3,12 +3,11 @@
  * project's worker, so there is one place to look for anything that touches the
  * ledger.
  *
- * - `invoice` (from SQS): record the invoice against its batch window. Cheap,
- *   idempotent, no accounting.
- * - `batch` (from the schedule, or invoked manually): assemble the window, build
- *   the journal entry and post it (Leg A, Stripe → Sage).
- * - `sage-to-stripe` (invoked manually): poll or accept Sage AR invoices and
- *   create Stripe invoices to collect payment (Leg B, Sage → Stripe).
+ * - `invoice` (from SQS): record the invoice, then post its AR journal to Sage
+ *   immediately (demo: no weekly wait). Ledger still skips already-posted lines.
+ * - `batch` (manual catch-up): assemble a whole window and post remaining lines.
+ * - `sage-to-stripe` (from the Intacct webhook via SQS, or invoked manually):
+ *   load a posted Sage AR invoice and create a Stripe invoice to collect payment.
  *
  * **SQS partial-batch failure.** The function returns `batchItemFailures` and the
  * event source is configured with `ReportBatchItemFailures`, so one bad message
@@ -39,6 +38,7 @@ import {
   isDryRun,
   loadSecrets,
   log,
+  OperatorStore,
   pick,
   require_,
   type SecretBag,
@@ -46,7 +46,7 @@ import {
 import { asJournalPoster, IntacctClient, StaticTokenProvider, tokenProviderFromConfig } from '@stripe-sage/intacct';
 import { StripeInvoiceClient } from '@stripe-sage/stripe';
 
-import { customerMapFrom, normalizeConfigFrom, tenantFrom } from './config.js';
+import { customerMapFrom, itemMapFrom, normalizeConfigFrom, tenantFrom } from './config.js';
 
 interface SqsRecord {
   readonly messageId?: string;
@@ -80,6 +80,26 @@ function postingLedger(bag: SecretBag): DynamoPostingLedger {
   return new DynamoPostingLedger({ tableName: require_(bag, 'LEDGER_TABLE_NAME') });
 }
 
+function operatorStore(bag: SecretBag): OperatorStore | undefined {
+  const configTable = pick(bag, 'CONFIG_TABLE_NAME');
+  if (configTable === undefined || configTable === '') return undefined;
+  return new OperatorStore({
+    eventTable: require_(bag, 'EVENT_TABLE_NAME'),
+    ledgerTable: require_(bag, 'LEDGER_TABLE_NAME'),
+    configTable,
+  });
+}
+
+async function resolvedItemMap(bag: SecretBag): Promise<Map<string, string>> {
+  const overlay = await operatorStore(bag)?.getMap('itemMap');
+  return overlay !== undefined ? new Map(overlay) : itemMapFrom(bag);
+}
+
+async function resolvedCustomerMap(bag: SecretBag): Promise<Map<string, string>> {
+  const overlay = await operatorStore(bag)?.getMap('customerMap');
+  return overlay !== undefined ? new Map(overlay) : customerMapFrom(bag);
+}
+
 /**
  * The window a scheduled run should close. Defaults to the window containing
  * yesterday, so a run early on Monday picks up the week that has just ended
@@ -92,7 +112,7 @@ function targetWindowId(event: LambdaEvent): string {
   return windowFor(invoiceDateOfUtc(yesterday)).id;
 }
 
-async function recordInvoice(bag: SecretBag, message: InvoiceMessage): Promise<void> {
+async function recordInvoice(bag: SecretBag, message: InvoiceMessage): Promise<unknown> {
   const isNew = await eventStore(bag).record({
     eventId: message.eventId,
     invoiceId: message.invoiceId,
@@ -105,13 +125,27 @@ async function recordInvoice(bag: SecretBag, message: InvoiceMessage): Promise<v
     windowId: message.windowId,
     isNew,
   });
+  const skipped = (await operatorStore(bag)?.getSkipped()) ?? [];
+  if (skipped.includes(message.invoiceId)) {
+    log.info('invoice_skipped', { invoiceId: message.invoiceId, windowId: message.windowId });
+    return { skipped: true, invoiceId: message.invoiceId, windowId: message.windowId };
+  }
+  // Post this invoice now. Do not assemble the rest of the window — leftover
+  // Dashboard test events in the same week would otherwise fail the whole JE.
+  // A redelivery is safe: the ledger no-ops already-posted lines.
+  return runBatch(bag, message.windowId, [message.invoice]);
 }
 
-async function runBatch(bag: SecretBag, windowId: string): Promise<ArBatchOutcome> {
+async function runBatch(
+  bag: SecretBag,
+  windowId: string,
+  invoices?: readonly StripeInvoice[],
+): Promise<ArBatchOutcome> {
   const dryRun = isDryRun(bag);
-  const events = await eventStore(bag).listForWindow(windowId);
+  const toProcess =
+    invoices ?? (await eventStore(bag).listForWindow(windowId)).map((e) => e.invoice);
 
-  if (events.length === 0) {
+  if (toProcess.length === 0) {
     log.warn('batch_empty', { windowId });
     return {
       windowId,
@@ -124,10 +158,10 @@ async function runBatch(bag: SecretBag, windowId: string): Promise<ArBatchOutcom
   }
 
   const outcome = await runArBatch(
-    events.map((e) => e.invoice),
+    toProcess,
     windowById(windowId),
     {
-      normalize: normalizeConfigFrom(bag),
+      normalize: { ...normalizeConfigFrom(bag), itemMap: await resolvedItemMap(bag) },
       tenant: tenantFrom(bag),
       ledger: postingLedger(bag),
       poster: asJournalPoster(intacctClient(bag, dryRun)),
@@ -175,7 +209,7 @@ async function runSageToStripeMode(bag: SecretBag, event: LambdaEvent): Promise<
 
   const outcome = await runSageToStripe(invoices, {
     normalize: {
-      customerMap: customerMapFrom(bag),
+      customerMap: await resolvedCustomerMap(bag),
       locationId: tenantFrom(bag).locationId,
     },
     ledger: postingLedger(bag),
