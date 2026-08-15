@@ -18,4 +18,4 @@ s3_prefix = "stripe-sage-dev"
 region = "us-east-1"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "Stage=\"dev\" AppSecretName=\"stripe-sage/dev\" DryRun=\"true\" BatchScheduleEnabled=\"false\" InvoiceStatusRule=\"paid-and-open\" AmountDerivation=\"net\""
+parameter_overrides = "Stage=\"dev\" AppSecretName=\"stripe-sage/dev\" DryRun=\"true\" BatchScheduleEnabled=\"false\" InvoiceStatusRule=\"paid-and-open\" AmountDerivation=\"net\" DemoDefaultItemCode=\"PR-007\""

@@ -98,6 +98,7 @@ export function tenantFrom(bag: SecretBag): TenantProfile {
 }
 
 export function normalizeConfigFrom(bag: SecretBag): NormalizeConfig {
+  const defaultItemCode = pick(bag, 'DEMO_DEFAULT_ITEM_CODE', '') ?? '';
   return {
     itemMap: itemMapFrom(bag),
     amountDerivation: amountDerivationFrom(bag),
@@ -105,5 +106,6 @@ export function normalizeConfigFrom(bag: SecretBag): NormalizeConfig {
     // Q1 is settled: `created`, read in UTC. Not configurable, because the
     // ruling covers AutoHub and a second company would get its own deployment.
     invoiceDateOf: invoiceDateOfUtc,
+    ...(defaultItemCode !== '' ? { defaultItemCode } : {}),
   };
 }

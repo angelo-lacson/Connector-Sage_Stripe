@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseArInvoice, parseArInvoiceList, parseArInvoiceRow } from '../src/ar-invoice.js';
+import { arInvoiceLineListPath, arInvoicePath, parseArInvoice, parseArInvoiceLines, parseArInvoiceList, parseArInvoiceRow } from '../src/ar-invoice.js';
 
 const REST_INVOICE = {
   key: '36',
@@ -67,5 +67,27 @@ describe('parseArInvoice', () => {
     });
     expect(parsed.lines).toEqual([]);
     expect(parsed.totalAmount).toBe('12.34');
+  });
+});
+
+describe('AR invoice REST paths', () => {
+  it('does not use $expand — REST v1 rejects it (REST-1034)', () => {
+    expect(arInvoicePath('36')).toBe('/objects/accounts-receivable/invoice/36');
+    expect(arInvoicePath('36')).not.toContain('$expand');
+    expect(arInvoiceLineListPath('36')).toBe(
+      "/objects/accounts-receivable/invoice-line?$filter=invoice.key%20eq%20'36'",
+    );
+  });
+
+  it('parses a standalone invoice-line list', () => {
+    expect(
+      parseArInvoiceLines({
+        'ia::result': [
+          { key: '1', description: 'Online Offer', txnAmount: '25.00', item: { id: 'PR-003' } },
+        ],
+      }),
+    ).toEqual([
+      { id: '1', itemCode: 'PR-003', description: 'Online Offer', amount: '25.00' },
+    ]);
   });
 });

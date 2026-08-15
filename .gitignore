@@ -3,6 +3,8 @@ memory/
 dist/
 *.tsbuildinfo
 coverage/
+PRDrelated/
+docs/
 
 # never commit secrets — all runtime config comes from AWS Secrets Manager
 .env

@@ -140,6 +140,15 @@ describe('normalizeStripeInvoice', () => {
     }
   });
 
+  it('uses defaultItemCode when a line has no mapped price or product', () => {
+    const inv = invoice({
+      lines: { data: [{ id: 'il_x', amount: 100, currency: 'usd' }] },
+    });
+    expect(() => normalizeStripeInvoice(inv, UTC_CONFIG)).toThrow(NormalizeError);
+    const lines = normalizeStripeInvoice(inv, { ...UTC_CONFIG, defaultItemCode: 'PR-007' });
+    expect(lines[0]?.itemCode).toBe('PR-007');
+  });
+
   it('accepts an invoice whose totals reconcile (the workings-workbook d check)', () => {
     const inv = invoice({ subtotal: 139500, total: 95000 }); // 139500 − 44500 = 95000
     expect(normalizeStripeInvoice(inv, UTC_CONFIG)).toHaveLength(1);

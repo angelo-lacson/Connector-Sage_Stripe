@@ -8,6 +8,7 @@
 import type { SageArInvoice, SageArInvoiceLine } from '@stripe-sage/core';
 
 export const AR_INVOICE_PATH = '/objects/accounts-receivable/invoice';
+export const AR_INVOICE_LINE_PATH = '/objects/accounts-receivable/invoice-line';
 
 export interface ArInvoiceListQuery {
   /** Max rows. Default 50. */
@@ -17,18 +18,24 @@ export interface ArInvoiceListQuery {
 }
 
 export function arInvoicePath(key: string): string {
-  return `${AR_INVOICE_PATH}/${encodeURIComponent(key)}?$expand=lines`;
+  return `${AR_INVOICE_PATH}/${encodeURIComponent(key)}`;
 }
 
 export function arInvoiceListPath(query: ArInvoiceListQuery = {}): string {
   if (query.key !== undefined && query.key !== '') return arInvoicePath(query.key);
   const top = query.top ?? 50;
-  const params = new URLSearchParams({
-    $top: String(top),
-    $orderby: 'whenCreated desc',
-    $expand: 'lines',
-  });
-  return `${AR_INVOICE_PATH}?${params.toString()}`;
+  // Keep the `$` unencoded — URLSearchParams turns `$top` into `%24top`, which
+  // Intacct does not treat as a query option.
+  return `${AR_INVOICE_PATH}?$top=${String(top)}&$orderby=${encodeURIComponent('whenCreated desc')}`;
+}
+
+/**
+ * REST v1 rejects `$expand` on this object (REST-1034). Lines are a separate
+ * query: `invoice.key eq '<header-key>'`.
+ */
+export function arInvoiceLineListPath(invoiceKey: string): string {
+  const key = invoiceKey.replaceAll("'", '');
+  return `${AR_INVOICE_LINE_PATH}?$filter=${encodeURIComponent(`invoice.key eq '${key}'`)}`;
 }
 
 /**
@@ -59,6 +66,15 @@ export function parseArInvoice(body: unknown): SageArInvoice {
     throw new Error('Intacct AR invoice response had no ia::result');
   }
   return parseArInvoiceRow(first);
+}
+
+export function parseArInvoiceLines(body: unknown): SageArInvoiceLine[] {
+  return parseLines(unwrapIaResult(body));
+}
+
+export function withParsedLines(invoice: SageArInvoice, lines: readonly SageArInvoiceLine[]): SageArInvoice {
+  if (lines.length === 0) return invoice;
+  return { ...invoice, lines };
 }
 
 export function parseArInvoiceRow(raw: unknown): SageArInvoice {

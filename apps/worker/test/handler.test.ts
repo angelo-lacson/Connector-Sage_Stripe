@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 describe('worker — recording invoices from the queue', () => {
-  it('records each SQS message against its window', async () => {
+  it('records each SQS message and posts that invoice immediately', async () => {
     const result = await handler({
       Records: [
         {
@@ -102,6 +102,34 @@ describe('worker — recording invoices from the queue', () => {
 
     expect(result).toEqual({ batchItemFailures: [] });
     expect(recorded).toHaveLength(1);
+    // Dry-run default: claim, then release. Must not wait for mode:batch.
+    expect(ledgerCalls).toEqual(['claim:1:2025-12-W5', 'release:1']);
+  });
+
+  it('posts an amount-only invoice using DEMO_DEFAULT_ITEM_CODE', async () => {
+    __setSecretCache({ ...BASE_CONFIG, ITEM_MAP_JSON: '{}', DEMO_DEFAULT_ITEM_CODE: 'PR-007' });
+    const amountOnly = {
+      ...invoice('in_bare'),
+      lines: { data: [{ id: 'il_bare', amount: 100, currency: 'usd' }] },
+    };
+
+    const result = await handler({
+      Records: [
+        {
+          messageId: 'm1',
+          body: JSON.stringify({
+            mode: 'invoice',
+            eventId: 'evt_bare',
+            invoiceId: 'in_bare',
+            windowId: '2025-12-W5',
+            invoice: amountOnly,
+          }),
+        },
+      ],
+    });
+
+    expect(result).toEqual({ batchItemFailures: [] });
+    expect(ledgerCalls).toEqual(['claim:1:2025-12-W5', 'release:1']);
   });
 
   it('fails only the bad message, so healthy neighbours are not redelivered', async () => {
@@ -123,6 +151,12 @@ describe('worker — recording invoices from the queue', () => {
 
     expect(result.batchItemFailures).toEqual([{ itemIdentifier: 'm2' }]);
     expect(recorded).toHaveLength(2);
+    expect(ledgerCalls).toEqual([
+      'claim:1:2025-12-W5',
+      'release:1',
+      'claim:1:2025-12-W5',
+      'release:1',
+    ]);
   });
 
   it('rejects an unknown mode rather than silently doing nothing', async () => {

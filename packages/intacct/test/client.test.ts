@@ -98,18 +98,26 @@ describe('IntacctClient', () => {
   });
 
   it('lists AR invoices over GET even when dry-run is on', async () => {
-    const { impl, calls } = fakeFetch(200, {
-      'ia::result': [
-        {
-          key: '36',
-          customer: { id: 'cus_x' },
-          state: 'posted',
-          invoiceDate: '2026-08-13',
-          currency: 'USD',
-          lines: [],
-        },
-      ],
-    });
+    const calls: { url: string; init: RequestInit }[] = [];
+    const impl = ((url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const href = String(url);
+      const body = href.includes('invoice-line')
+        ? { 'ia::result': [] }
+        : {
+            'ia::result': [
+              {
+                key: '36',
+                customer: { id: 'cus_x' },
+                state: 'posted',
+                invoiceDate: '2026-08-13',
+                currency: 'USD',
+                lines: [],
+              },
+            ],
+          };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    }) as typeof fetch;
     const client = new IntacctClient({
       baseUrl: 'https://sandbox.example',
       tokenProvider: new StaticTokenProvider('tok'),
@@ -119,8 +127,47 @@ describe('IntacctClient', () => {
 
     const invoices = await client.listArInvoices({ top: 10 });
     expect(invoices[0]?.id).toBe('36');
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toContain('/objects/accounts-receivable/invoice');
+    expect(calls[0]!.url).toBe(
+      'https://sandbox.example/objects/accounts-receivable/invoice?$top=10&$orderby=whenCreated%20desc',
+    );
+    expect(calls[0]!.url).not.toContain('$expand');
     expect(calls[0]!.init.method).toBe('GET');
+    expect(calls.some((c) => c.url.includes('invoice-line'))).toBe(true);
+  });
+
+  it('loads lines in a second GET when the header has none', async () => {
+    const calls: string[] = [];
+    const impl = ((url: string | URL | Request) => {
+      const href = String(url);
+      calls.push(href);
+      const body = href.includes('invoice-line')
+        ? {
+            'ia::result': [
+              { key: '1', description: 'Online Offer', txnAmount: '25.00', item: { id: 'PR-003' } },
+            ],
+          }
+        : {
+            'ia::result': {
+              key: '36',
+              customer: { id: 'cus_x' },
+              state: 'posted',
+              invoiceDate: '2026-08-13',
+              currency: 'USD',
+              totalAmount: '25.00',
+            },
+          };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    }) as typeof fetch;
+    const client = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+    });
+
+    const invoice = await client.getArInvoice('36');
+    expect(calls[0]).toBe('https://sandbox.example/objects/accounts-receivable/invoice/36');
+    expect(invoice.lines).toEqual([
+      { id: '1', itemCode: 'PR-003', description: 'Online Offer', amount: '25.00' },
+    ]);
   });
 });

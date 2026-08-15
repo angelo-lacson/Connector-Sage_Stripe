@@ -149,6 +149,12 @@ export const AUTOHUB_INVOICE_TIMEZONE = 'UTC';
 export interface NormalizeConfig {
   /** Stripe price ID or product ID → Sage item code (`PR-xxx`). Price wins. */
   readonly itemMap: ReadonlyMap<string, string>;
+  /**
+   * Demo/sandbox only. When a line has no mapped price/product (Leg B invoices
+   * are amount-only), post against this Sage item instead of failing.
+   * Leave unset in production so unmapped catalogue items still fail loud.
+   */
+  readonly defaultItemCode?: string;
   /** Q2: which derivation applies. Pass `amountIsNet` or `amountIsGross`. */
   readonly amountDerivation: AmountDerivation;
   /**
@@ -254,9 +260,11 @@ export function normalizeStripeInvoice(
 
     const priceId = line.price?.id ?? line.pricing?.price_details?.price;
     const productId = line.price?.product ?? line.pricing?.price_details?.product;
-    const itemCode =
+    const mapped =
       (priceId !== undefined ? config.itemMap.get(priceId) : undefined) ??
       (productId !== undefined ? config.itemMap.get(productId) : undefined);
+    const fallback = config.defaultItemCode !== undefined && config.defaultItemCode !== '' ? config.defaultItemCode : undefined;
+    const itemCode = mapped ?? fallback;
     if (itemCode === undefined) {
       throw new NormalizeError(
         'NORM_UNMAPPED_ITEM',
