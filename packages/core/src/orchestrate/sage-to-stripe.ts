@@ -6,7 +6,8 @@
  *
  * Per-invoice, not all-or-nothing: a poll of twenty Sage invoices must not
  * lose nineteen because one customer is unmapped. Failures are recorded on
- * the outcome and the rest continue.
+ * the outcome and the rest continue (capped concurrency so Stripe is not
+ * stampeded).
  *
  * Idempotency reuses the posting ledger with template `SAGE-STRIPE`. The
  * destination reference stored on `markPosted` is the Stripe invoice id
@@ -84,15 +85,14 @@ export interface SageToStripeOutcome {
   readonly results: readonly SageToStripeItemOutcome[];
 }
 
+/** Stripe + ledger calls per Sage invoice; cap in-flight posts on a poll. */
+const POST_CONCURRENCY = 8;
+
 export async function runSageToStripe(
   invoices: readonly SageArInvoice[],
   deps: SageToStripeDeps,
 ): Promise<SageToStripeOutcome> {
-  const results: SageToStripeItemOutcome[] = [];
-
-  for (const invoice of invoices) {
-    results.push(await processOne(invoice, deps));
-  }
+  const results = await mapPool(invoices, POST_CONCURRENCY, (invoice) => processOne(invoice, deps));
 
   return {
     attempted: invoices.length,
@@ -103,6 +103,27 @@ export async function runSageToStripe(
     failed: results.filter((r) => r.status === 'failed').length,
     results,
   };
+}
+
+async function mapPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      for (;;) {
+        const index = next;
+        next += 1;
+        if (index >= items.length) return;
+        results[index] = await fn(items[index]!);
+      }
+    }),
+  );
+  return results;
 }
 
 async function processOne(

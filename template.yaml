@@ -257,11 +257,11 @@ Resources:
       CodeUri: dist/worker/
       Handler: handler.handler
       Timeout: 120
-      MemorySize: 512
-      # One batch at a time. Concurrent runs on the same window would contend
-      # for the same claims; the ledger would keep it correct, but serialising
-      # keeps the logs readable and the failure modes few.
-      ReservedConcurrentExecutions: 2
+      MemorySize: 1024
+      # Ledger conditional writes stay correct under concurrency. Keep a cap so
+      # a flood of webhooks cannot stampede Intacct/Stripe; 10 lets Leg B start
+      # while a Stripe→Sage post is still in flight.
+      ReservedConcurrentExecutions: 10
       Environment:
         Variables:
           EVENT_TABLE_NAME: !Ref EventTable
@@ -296,6 +296,8 @@ Resources:
             BatchSize: 10
             FunctionResponseTypes:
               - ReportBatchItemFailures
+            ScalingConfig:
+              MaximumConcurrency: 10
         BatchSchedule:
           Type: Schedule
           Properties:

@@ -118,8 +118,18 @@ export class IntacctClient {
   }
 
   async getArInvoice(key: string): Promise<SageArInvoice> {
-    const body = await this.getJson(arInvoicePath(key));
-    return this.attachLines(parseArInvoice(body));
+    // REST v1 cannot `$expand` lines (REST-1034). Header and lines share the
+    // same invoice key, so fetch them together instead of waiting on the header.
+    const [headerBody, linesBody] = await Promise.all([
+      this.getJson(arInvoicePath(key)),
+      this.getJson(arInvoiceLineListPath(key)).catch((error: unknown) => {
+        if (error instanceof IntacctHttpError) return undefined;
+        throw error;
+      }),
+    ]);
+    const invoice = parseArInvoice(headerBody);
+    if (invoice.lines.length > 0 || linesBody === undefined) return invoice;
+    return withParsedLines(invoice, parseArInvoiceLines(linesBody));
   }
 
   /**

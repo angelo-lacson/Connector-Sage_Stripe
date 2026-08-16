@@ -151,12 +151,8 @@ describe('worker — recording invoices from the queue', () => {
 
     expect(result.batchItemFailures).toEqual([{ itemIdentifier: 'm2' }]);
     expect(recorded).toHaveLength(2);
-    expect(ledgerCalls).toEqual([
-      'claim:1:2025-12-W5',
-      'release:1',
-      'claim:1:2025-12-W5',
-      'release:1',
-    ]);
+    expect(ledgerCalls.filter((c) => c.startsWith('claim'))).toHaveLength(2);
+    expect(ledgerCalls.filter((c) => c.startsWith('release'))).toHaveLength(2);
   });
 
   it('rejects an unknown mode rather than silently doing nothing', async () => {

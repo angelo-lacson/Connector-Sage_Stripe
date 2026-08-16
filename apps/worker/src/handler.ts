@@ -172,27 +172,53 @@ async function runBatch(
   return outcome;
 }
 
+/** Reused across warm invocations so Intacct OAuth is not re-fetched every Sage invoice. */
+let liveIntacct: { readonly fingerprint: string; readonly client: IntacctClient } | undefined;
+
 function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
   // Neither token is read in a dry-run write: the client returns before it
   // builds a request. Live runs prefer OAuth client-credentials (auto-refresh);
   // a static Bearer is only the fallback when Client ID/secret/username are unset.
   const baseUrl = dryRun ? (pick(bag, 'INTACCT_BASE_URL', '') ?? '') : require_(bag, 'INTACCT_BASE_URL');
-  return new IntacctClient({
+  if (dryRun) {
+    return new IntacctClient({
+      baseUrl,
+      tokenProvider: new StaticTokenProvider(''),
+      dryRun,
+      payload: {
+        serviceProviderField: pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD'),
+      },
+    });
+  }
+
+  const fingerprint = [
     baseUrl,
-    tokenProvider: dryRun
-      ? new StaticTokenProvider('')
-      : tokenProviderFromConfig({
-          baseUrl,
-          clientId: pick(bag, 'INTACCT_CLIENT_ID'),
-          clientSecret: pick(bag, 'INTACCT_CLIENT_SECRET'),
-          username: pick(bag, 'INTACCT_USERNAME'),
-          staticAccessToken: pick(bag, 'INTACCT_ACCESS_TOKEN'),
-        }),
+    pick(bag, 'INTACCT_CLIENT_ID', '') ?? '',
+    pick(bag, 'INTACCT_USERNAME', '') ?? '',
+    pick(bag, 'INTACCT_ACCESS_TOKEN', '') ?? '',
+  ].join('\0');
+  if (liveIntacct?.fingerprint === fingerprint) return liveIntacct.client;
+
+  const tokenProvider = tokenProviderFromConfig({
+    baseUrl,
+    clientId: pick(bag, 'INTACCT_CLIENT_ID'),
+    clientSecret: pick(bag, 'INTACCT_CLIENT_SECRET'),
+    username: pick(bag, 'INTACCT_USERNAME'),
+    staticAccessToken: pick(bag, 'INTACCT_ACCESS_TOKEN'),
+  });
+  // Overlap the token round-trip with Dynamo mapping / other work on this tick.
+  void tokenProvider.accessToken().catch(() => undefined);
+
+  const client = new IntacctClient({
+    baseUrl,
+    tokenProvider,
     dryRun,
     payload: {
       serviceProviderField: pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD'),
     },
   });
+  liveIntacct = { fingerprint, client };
+  return client;
 }
 
 /**
@@ -202,14 +228,18 @@ function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
  */
 async function runSageToStripeMode(bag: SecretBag, event: LambdaEvent): Promise<SageToStripeOutcome> {
   const dryRun = isDryRun(bag);
-  const invoices = await loadSageInvoices(bag, event);
   const daysRaw = pick(bag, 'SAGE_TO_STRIPE_DAYS_UNTIL_DUE', '30') ?? '30';
   const daysUntilDue = Number(daysRaw);
   const send = (pick(bag, 'SAGE_TO_STRIPE_SEND', 'false') ?? 'false').trim().toLowerCase() === 'true';
 
+  const [invoices, customerMap] = await Promise.all([
+    loadSageInvoices(bag, event),
+    resolvedCustomerMap(bag),
+  ]);
+
   const outcome = await runSageToStripe(invoices, {
     normalize: {
-      customerMap: await resolvedCustomerMap(bag),
+      customerMap,
       locationId: tenantFrom(bag).locationId,
     },
     ledger: postingLedger(bag),
@@ -262,18 +292,20 @@ export async function handler(event: LambdaEvent): Promise<unknown> {
   }
 
   const batchItemFailures: { itemIdentifier: string }[] = [];
-  for (const record of event.Records) {
-    const messageId = record.messageId ?? '';
-    try {
-      const payload = JSON.parse(record.body ?? '{}') as LambdaEvent;
-      await dispatch(bag, payload);
-    } catch (error) {
-      log.error('sqs_message_failed', {
-        messageId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      if (messageId !== '') batchItemFailures.push({ itemIdentifier: messageId });
-    }
-  }
+  await Promise.all(
+    event.Records.map(async (record) => {
+      const messageId = record.messageId ?? '';
+      try {
+        const payload = JSON.parse(record.body ?? '{}') as LambdaEvent;
+        await dispatch(bag, payload);
+      } catch (error) {
+        log.error('sqs_message_failed', {
+          messageId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        if (messageId !== '') batchItemFailures.push({ itemIdentifier: messageId });
+      }
+    }),
+  );
   return { batchItemFailures };
 }

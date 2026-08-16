@@ -165,9 +165,47 @@ describe('IntacctClient', () => {
     });
 
     const invoice = await client.getArInvoice('36');
-    expect(calls[0]).toBe('https://sandbox.example/objects/accounts-receivable/invoice/36');
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        'https://sandbox.example/objects/accounts-receivable/invoice/36',
+        "https://sandbox.example/objects/accounts-receivable/invoice-line?$filter=invoice.key%20eq%20'36'",
+      ]),
+    );
     expect(invoice.lines).toEqual([
       { id: '1', itemCode: 'PR-003', description: 'Online Offer', amount: '25.00' },
     ]);
+  });
+
+  it('fetches the AR header and lines in parallel', async () => {
+    let inflight = 0;
+    let maxInflight = 0;
+    const impl = (async (url: string | URL | Request) => {
+      inflight += 1;
+      maxInflight = Math.max(maxInflight, inflight);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inflight -= 1;
+      const href = String(url);
+      const body = href.includes('invoice-line')
+        ? { 'ia::result': [] }
+        : {
+            'ia::result': {
+              key: '36',
+              customer: { id: 'cus_x' },
+              state: 'posted',
+              invoiceDate: '2026-08-13',
+              currency: 'USD',
+              totalAmount: '25.00',
+            },
+          };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    const client = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+    });
+
+    await client.getArInvoice('36');
+    expect(maxInflight).toBeGreaterThanOrEqual(2);
   });
 });
