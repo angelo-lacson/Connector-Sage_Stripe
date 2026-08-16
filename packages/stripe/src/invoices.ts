@@ -88,15 +88,17 @@ export class StripeInvoiceClient {
     );
     const invoiceId = invoice.id;
 
-    for (const [index, line] of draft.lines.entries()) {
-      const lineForm = lineForms[index];
-      if (lineForm === undefined) continue;
-      await this.postForm(
-        '/v1/invoiceitems',
-        { ...lineForm, invoice: invoiceId },
-        `sage-to-stripe:${draft.sageInvoiceId}:line:${line.sageLineId}`,
-      );
-    }
+    await Promise.all(
+      draft.lines.map((line, index) => {
+        const lineForm = lineForms[index];
+        if (lineForm === undefined) return Promise.resolve();
+        return this.postForm(
+          '/v1/invoiceitems',
+          { ...lineForm, invoice: invoiceId },
+          `sage-to-stripe:${draft.sageInvoiceId}:line:${line.sageLineId}`,
+        );
+      }),
+    );
 
     const finalized = await this.postForm<{ id: string; hosted_invoice_url?: string }>(
       `/v1/invoices/${encodeURIComponent(invoiceId)}/finalize`,

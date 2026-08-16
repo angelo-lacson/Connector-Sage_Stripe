@@ -112,6 +112,25 @@ describe('runSageToStripe', () => {
     expect(outcome.results[1]).toMatchObject({ status: 'created' });
   });
 
+  it('keeps result order when later invoices finish first', async () => {
+    class SlowFirstPoster implements StripeInvoicePoster {
+      create(draft: StripeCollectionDraft): Promise<StripeCollectResult> {
+        const wait = draft.sageInvoiceId === 'slow' ? 30 : 0;
+        return new Promise((resolve) => {
+          setTimeout(() => resolve({ created: true, stripeInvoiceId: `in_${draft.sageInvoiceId}` }), wait);
+        });
+      }
+    }
+
+    const outcome = await runSageToStripe(
+      [invoice('slow'), invoice('fast')],
+      deps({ poster: new SlowFirstPoster() }),
+    );
+
+    expect(outcome.results.map((r) => r.sageInvoiceId)).toEqual(['slow', 'fast']);
+    expect(outcome.created).toBe(2);
+  });
+
   it('skips drafts without touching Stripe or the ledger', async () => {
     const poster = new FakePoster();
     const ledger = new InMemoryPostingLedger();

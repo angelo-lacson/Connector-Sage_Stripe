@@ -69,6 +69,50 @@ describe('StripeInvoiceClient', () => {
     expect(calls).toHaveLength(3); // no /send unless opted in
   });
 
+  it('attaches every line item in parallel before finalize', async () => {
+    let inflight = 0;
+    let maxInflight = 0;
+    const calls: { url: string; init: RequestInit }[] = [];
+    const impl = ((url: string | URL | Request, init?: RequestInit) => {
+      const href = String(url);
+      calls.push({ url: href, init: init ?? {} });
+      inflight += 1;
+      maxInflight = Math.max(maxInflight, inflight);
+      const isItem = href.includes('/invoiceitems');
+      const payload = href.endsWith('/v1/invoices')
+        ? { id: 'in_1' }
+        : isItem
+          ? { id: 'ii_x' }
+          : href.includes('/finalize')
+            ? { id: 'in_1', hosted_invoice_url: 'https://invoice.stripe.com/i/x' }
+            : { error: { message: href } };
+      const status = href.includes('/v1/invoices') || isItem ? 200 : 404;
+      return new Promise<Response>((resolve) => {
+        setTimeout(() => {
+          inflight -= 1;
+          resolve(new Response(JSON.stringify(payload), { status }));
+        }, isItem ? 20 : 0);
+      });
+    }) as typeof fetch;
+
+    const client = new StripeInvoiceClient({
+      secretKey: 'sk_test_x',
+      fetchImpl: impl,
+      apiBase: 'https://api.stripe.com',
+    });
+    await client.create({
+      ...DRAFT,
+      lines: [
+        { sageLineId: '1', description: 'A', amountCents: 100 },
+        { sageLineId: '2', description: 'B', amountCents: 200 },
+      ],
+    });
+
+    expect(calls.filter((c) => c.url.includes('/invoiceitems'))).toHaveLength(2);
+    expect(calls.at(-1)?.url).toContain('/finalize');
+    expect(maxInflight).toBeGreaterThanOrEqual(2);
+  });
+
   it('throws StripeHttpError on a non-2xx', async () => {
     const { impl } = fakeFetch(() => ({ status: 400, body: { error: { message: 'no such customer' } } }));
     const client = new StripeInvoiceClient({ secretKey: 'sk_test_x', fetchImpl: impl });
