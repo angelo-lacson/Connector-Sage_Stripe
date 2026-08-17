@@ -4,7 +4,8 @@
  * responses, so anything that talks to Sage or Stripe belongs on the worker.
  *
  * Routes:
- * - `POST /stripe/webhook` — invoice.finalized → queue `mode: invoice`
+ * - `POST /stripe/webhook` — invoice.finalized → queue `mode: invoice`;
+ *   PRD recorded types → queue `mode: stripe-event` (store only)
  * - `POST /intacct/webhook` — posted AR invoice → queue `mode: sage-to-stripe`
  *
  * Response codes (both providers retry on 5xx / some 4xx):
@@ -123,6 +124,31 @@ async function handleStripe(
   if (decision.kind === 'ignored') {
     log.info('webhook_ignored', { eventId: decision.eventId, eventType: decision.eventType });
     return reply(200, { accepted: true, acted: false, eventType: decision.eventType });
+  }
+
+  publisher ??= new QueuePublisher();
+
+  if (decision.kind === 'record') {
+    const messageId = await publisher.enqueue({
+      mode: 'stripe-event',
+      eventId: decision.eventId,
+      eventType: decision.eventType,
+      objectId: decision.objectId,
+      object: decision.object,
+    });
+    log.info('stripe_event_enqueued', {
+      eventId: decision.eventId,
+      eventType: decision.eventType,
+      objectId: decision.objectId,
+      sqsMessageId: messageId,
+    });
+    return reply(202, {
+      accepted: true,
+      acted: true,
+      recorded: true,
+      eventType: decision.eventType,
+      objectId: decision.objectId,
+    });
   }
 
   const windowId = windowFor(invoiceDateOfUtc(decision.invoice.created)).id;

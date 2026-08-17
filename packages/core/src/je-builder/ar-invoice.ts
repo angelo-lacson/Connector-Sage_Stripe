@@ -56,8 +56,7 @@ export function buildArInvoiceJournal(
     netLines.push({
       ...common,
       accountNo: ctx.tenant.arAccount,
-      debitCents: netCents,
-      creditCents: null,
+      ...debitOf(netCents),
       source: { invoiceId: input.stripeInvoiceId, lineId: input.stripeLineId, leg: 'ar-net' },
     });
 
@@ -76,8 +75,7 @@ export function buildArInvoiceJournal(
     grossLines.push({
       ...common,
       accountNo: ctx.tenant.deferredRevenueAccount,
-      debitCents: null,
-      creditCents: input.grossCents,
+      ...creditOf(input.grossCents),
       source: { invoiceId: input.stripeInvoiceId, lineId: input.stripeLineId, leg: 'gross' },
     });
   }
@@ -104,12 +102,30 @@ function validate(input: ArInvoiceLineInput): void {
   if (discountCents < 0) {
     throw new JeBuildError('JE_INVALID_DISCOUNT', `${where}: discount is negative (${discountCents})`);
   }
-  if (discountCents > grossCents) {
+  if (grossCents < 0 && discountCents !== 0) {
+    throw new JeBuildError(
+      'JE_INVALID_DISCOUNT',
+      `${where}: credit gross ${grossCents} cannot carry a discount`,
+    );
+  }
+  if (grossCents >= 0 && discountCents > grossCents) {
     throw new JeBuildError(
       'JE_INVALID_DISCOUNT',
       `${where}: discount ${discountCents} exceeds gross ${grossCents}`,
     );
   }
+}
+
+/** Positive → debit; negative → credit of the absolute amount (Q7 credits). */
+function debitOf(cents: number): { debitCents: number | null; creditCents: number | null } {
+  if (cents >= 0) return { debitCents: cents, creditCents: null };
+  return { debitCents: null, creditCents: -cents };
+}
+
+/** Positive → credit; negative → debit of the absolute amount. */
+function creditOf(cents: number): { debitCents: number | null; creditCents: number | null } {
+  if (cents >= 0) return { debitCents: null, creditCents: cents };
+  return { debitCents: -cents, creditCents: null };
 }
 
 /**

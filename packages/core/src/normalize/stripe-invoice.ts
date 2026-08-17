@@ -24,11 +24,10 @@
  *   unmapped line is an error, never a passthrough.
  * - **Q6: `cus_IH9PQvVo0O2Gjq` is excluded from all posting.** On by default;
  *   override `excludedCustomerIds` only with finance's blessing.
- * - **Q7 (partly answered, 4 Aug): refunds are rare — cancelling is normally
- *   done by voiding — and appear as a negative value against the same
- *   customer.** Negative amounts still fail loudly here: the direction is known
- *   but the exact line shape is not, and inventing it in ledger code is worse
- *   than waiting for one real example.
+ * - **Q7 (answered for posting): refunds / credits appear as a negative
+ *   amount on the same customer.** Line `amount` may be negative; the JE
+ *   builder swaps debit/credit so Intacct never sees a negative txnAmount.
+ *   Negative *discount* entries are still refused — those are not credits.
  * - **Q9 (assumed): USD only.** Any other currency is an error.
  * - **Q13 (open): which invoice statuses post?** The Dec-2025 legacy sums
  *   include 8 voided and 2 draft invoices, yet ERO described voiding as the
@@ -244,18 +243,29 @@ export function normalizeStripeInvoice(
     const where = `${invoice.id}/${line.id}`;
     requireUsd(line.currency, where);
 
-    // Validate each discount entry, not just the sum — a negative entry offset
-    // by a positive one must not slip past the Q7 guard below.
+    // Discounts must be non-negative integers. Line amount may be negative (Q7
+    // credit on the same customer) but not mixed with a discount on that line.
     const discountAmounts = (line.discount_amounts ?? []).map((d) => d.amount);
     const discountTotal = discountAmounts.reduce((sum, d) => sum + d, 0);
-    for (const cents of [line.amount, ...discountAmounts]) {
+    if (!Number.isInteger(line.amount)) {
+      throw new NormalizeError('NORM_INVALID_AMOUNT', `${where}: non-integer cents (${String(line.amount)})`);
+    }
+    for (const cents of discountAmounts) {
       if (!Number.isInteger(cents)) {
         throw new NormalizeError('NORM_INVALID_AMOUNT', `${where}: non-integer cents (${String(cents)})`);
       }
-      // Q7: credits/refunds/negative lines are unresolved — refuse to guess.
       if (cents < 0) {
-        throw new NormalizeError('NORM_NEGATIVE_AMOUNT', `${where}: negative amount (${String(cents)}), Q7 unresolved`);
+        throw new NormalizeError(
+          'NORM_NEGATIVE_AMOUNT',
+          `${where}: negative discount (${String(cents)})`,
+        );
       }
+    }
+    if (line.amount < 0 && discountTotal !== 0) {
+      throw new NormalizeError(
+        'NORM_NEGATIVE_AMOUNT',
+        `${where}: credit line ${String(line.amount)} has discounts; post the credit without a discount split`,
+      );
     }
 
     const priceId = line.price?.id ?? line.pricing?.price_details?.price;

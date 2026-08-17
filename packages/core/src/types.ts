@@ -20,6 +20,20 @@ export interface TenantProfile {
   readonly arAccount: string;
   /** Deferred revenue — carries both the gross credit and the discount debit. */
   readonly deferredRevenueAccount: string;
+  /** Stripe wallet (money sitting in Stripe, not yet paid out). Activity Dr. */
+  readonly stripeBalanceAccount: string;
+  /** Merchant fees. Activity Dr. Never a bank cash account (`10000`–`10020`). */
+  readonly feeAccount: string;
+  /**
+   * Mercury bank cash. Bank-payout Dr. Unset → match still runs, no JE
+   * (same contract as an unnamed balance-control contra).
+   */
+  readonly bankAccount?: string | undefined;
+  /**
+   * Balance-control contra. Unset on purpose: finance has not named the
+   * account, so a residual is stored and no JE is invented.
+   */
+  readonly balanceContraAccount?: string | undefined;
   readonly locationId: string;
   /**
    * Q3 is unresolved: `SERVICE_PROVIDER` is free text in the company ERO posts
@@ -39,8 +53,10 @@ export const ERO_AUTOHUB_PROFILE: TenantProfile = {
   journal: 'GL-AR',
   arAccount: '11001',
   deferredRevenueAccount: '23000',
+  stripeBalanceAccount: '10022',
+  feeAccount: '67010',
+  bankAccount: '10000',
   locationId: '200',
-  // Omitted: present in ERO's file, but no confirmed REST field name (Q3).
   serviceProviderField: undefined,
 };
 
@@ -50,8 +66,12 @@ export const ACCT_ACCOUNTS_RECEIVABLE = ERO_AUTOHUB_PROFILE.arAccount;
 export const ACCT_DEFERRED_REVENUE = ERO_AUTOHUB_PROFILE.deferredRevenueAccount;
 export const LOCATION_AUTOHUB = ERO_AUTOHUB_PROFILE.locationId;
 
-/** Which leg of the AR triplet a generated line represents. */
+/** Which leg of a generated journal line this is. */
 export type ArLeg = 'ar-net' | 'discount' | 'gross';
+export type ActivityLeg = 'activity-ar' | 'activity-fee' | 'activity-wallet';
+export type BalanceLeg = 'balance-contra' | 'balance-wallet';
+export type BankLeg = 'bank-bank' | 'bank-wallet';
+export type JeLeg = ArLeg | ActivityLeg | BalanceLeg | BankLeg;
 
 /**
  * One invoice line, already normalized and mapped, ready for JE building.
@@ -83,6 +103,59 @@ export interface ArBatchContext {
   readonly tenant: TenantProfile;
 }
 
+/**
+ * One Stripe settlement (balance transaction) ready for the activity JE.
+ *
+ * Customer-level, no item. The dummy AR customer is included here (Q6).
+ * `netCents` is always `grossCents - feeCents` — fees come from the row,
+ * never a rate.
+ */
+export interface ActivitySettlementInput {
+  readonly balanceTransactionId: string;
+  /** Empty on `stripe_fee` rows that have no customer. */
+  readonly customerId: string;
+  readonly customerName: string;
+  readonly category: string;
+  /** ISO `YYYY-MM-DD` UTC — lands in the line memo. */
+  readonly createdDate: string;
+  readonly grossCents: number;
+  readonly feeCents: number;
+}
+
+export interface BalanceSummary {
+  readonly startingBalanceCents: number;
+  readonly activityCents: number;
+  readonly payoutsCents: number;
+  readonly endingBalanceCents: number;
+}
+
+/** Stripe `payout.paid` — money leaving the Stripe wallet for the bank. */
+export interface StripePayoutInput {
+  readonly payoutId: string;
+  /** Positive cents paid out. */
+  readonly amountCents: number;
+  /** ISO `YYYY-MM-DD` UTC from `arrival_date` (else `created`). */
+  readonly arrivalDate: string;
+}
+
+/** One Mercury bank deposit (REST, webhook, or operator-seeded for sandbox). */
+export interface MercuryDeposit {
+  readonly depositId: string;
+  readonly amountCents: number;
+  readonly postedDate: string;
+  readonly counterparty: string;
+}
+
+export interface PayoutMatch {
+  readonly payout: StripePayoutInput;
+  readonly deposit: MercuryDeposit;
+}
+
+/** `starting + activity + payouts − ending`. Zero when Stripe's books tie. */
+export function balanceResidualCents(summary: BalanceSummary): number {
+  return summary.startingBalanceCents + summary.activityCents + summary.payoutsCents - summary.endingBalanceCents;
+}
+
 /** A single generated journal-entry line. */
 export interface JournalLine {
   readonly journal: string;
@@ -101,7 +174,7 @@ export interface JournalLine {
   readonly source: {
     readonly invoiceId: string;
     readonly lineId: string;
-    readonly leg: ArLeg;
+    readonly leg: JeLeg;
   };
 }
 

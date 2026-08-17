@@ -56,4 +56,13 @@ describe('OperatorStore', () => {
       Item: { configKey: 'itemMap', value: { prod_x: 'PR-007' } },
     });
   });
+
+  it('stores a charge_failed exception against the invoice id', async () => {
+    const { doc, sent } = fakeDoc([{}, {}]);
+    await store(doc).setException('in_a', 'charge_failed');
+    expect(sent[1]!.input).toMatchObject({
+      TableName: 'config',
+      Item: { configKey: 'exceptions', value: { in_a: 'charge_failed' } },
+    });
+  });
 });

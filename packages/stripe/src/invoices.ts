@@ -10,6 +10,11 @@
  * the "request to collect payment". Email send is opt-in (`send: true`); the
  * default only finalizes, so a sandbox demo does not mail the customer.
  *
+ * `charge_automatically` still uses `auto_advance: false` so Stripe does not
+ * email or retry. After finalize we POST `/pay` (off-session) against the
+ * customer's default card — otherwise `auto_advance=false` never attempts
+ * collection.
+ *
  * Dry-run returns the exact form bodies without touching Stripe.
  */
 
@@ -45,23 +50,30 @@ export interface StripeInvoiceCreatePayload {
   readonly lines: readonly Record<string, string>[];
   readonly finalize: boolean;
   readonly send: boolean;
+  readonly pay: boolean;
 }
 
 export class StripeInvoiceClient {
   constructor(private readonly config: StripeInvoiceClientConfig) {}
 
   async create(draft: StripeCollectionDraft): Promise<StripeCollectResult> {
+    const collectionMethod = draft.collectionMethod === 'charge_automatically'
+      ? 'charge_automatically'
+      : 'send_invoice';
     const daysUntilDue = this.config.daysUntilDue ?? 30;
     const invoiceForm: Record<string, string> = {
       customer: draft.customerId,
-      collection_method: 'send_invoice',
-      days_until_due: String(daysUntilDue),
+      collection_method: collectionMethod,
       auto_advance: 'false',
       currency: draft.currency,
       description: `Sage invoice ${draft.sageInvoiceNumber}`,
       'metadata[sage_invoice_id]': draft.sageInvoiceId,
       'metadata[sage_invoice_number]': draft.sageInvoiceNumber,
       'metadata[sage_invoice_date]': draft.invoiceDate,
+      'metadata[intacct_invoice_number]': draft.sageInvoiceNumber,
+      'metadata[intacct_customer_id]': draft.sageCustomerId,
+      ...(draft.customerName !== '' ? { 'metadata[customer_name]': draft.customerName } : {}),
+      ...(collectionMethod === 'send_invoice' ? { days_until_due: String(daysUntilDue) } : {}),
     };
     const lineForms = draft.lines.map((line) => ({
       customer: draft.customerId,
@@ -75,6 +87,7 @@ export class StripeInvoiceClient {
       lines: lineForms,
       finalize: true,
       send: this.config.send === true,
+      pay: collectionMethod === 'charge_automatically',
     };
 
     if (this.config.dryRun === true) {
@@ -106,6 +119,15 @@ export class StripeInvoiceClient {
       `sage-to-stripe:${draft.sageInvoiceId}:finalize`,
     );
 
+    if (collectionMethod === 'charge_automatically') {
+      const paid = await this.postForm<{ id: string; hosted_invoice_url?: string; status?: string }>(
+        `/v1/invoices/${encodeURIComponent(invoiceId)}/pay`,
+        { off_session: 'true' },
+        `sage-to-stripe:${draft.sageInvoiceId}:pay`,
+      );
+      return createdResult(paid.id, paid.hosted_invoice_url ?? finalized.hosted_invoice_url);
+    }
+
     if (this.config.send === true) {
       const sent = await this.postForm<{ id: string; hosted_invoice_url?: string }>(
         `/v1/invoices/${encodeURIComponent(invoiceId)}/send`,
@@ -121,19 +143,27 @@ export class StripeInvoiceClient {
   private async postForm<T>(path: string, fields: Record<string, string>, idempotencyKey: string): Promise<T> {
     const doFetch = this.config.fetchImpl ?? fetch;
     const base = this.config.apiBase ?? STRIPE_API_BASE;
-    const response = await doFetch(`${base}${path}`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.config.secretKey}`,
-        'content-type': 'application/x-www-form-urlencoded',
-        'stripe-version': STRIPE_API_VERSION,
-        'idempotency-key': idempotencyKey,
-      },
-      body: new URLSearchParams(fields).toString(),
-    });
-    const text = await response.text();
-    if (!response.ok) throw new StripeHttpError(response.status, text);
-    return (text === '' ? {} : JSON.parse(text)) as T;
+    const body = new URLSearchParams(fields).toString();
+    const headers = {
+      authorization: `Bearer ${this.config.secretKey}`,
+      'content-type': 'application/x-www-form-urlencoded',
+      'stripe-version': STRIPE_API_VERSION,
+      'idempotency-key': idempotencyKey,
+    };
+
+    let text = '';
+    let status = 0;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const response = await doFetch(`${base}${path}`, { method: 'POST', headers, body });
+      text = await response.text();
+      status = response.status;
+      if (status !== 409 || !text.includes('idempotency_key_in_use')) {
+        if (!response.ok) throw new StripeHttpError(status, text);
+        return (text === '' ? {} : JSON.parse(text)) as T;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+    throw new StripeHttpError(status, text);
   }
 }
 

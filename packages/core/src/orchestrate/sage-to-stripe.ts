@@ -11,15 +11,18 @@
  *
  * Idempotency reuses the posting ledger with template `SAGE-STRIPE`. The
  * destination reference stored on `markPosted` is the Stripe invoice id
- * (`in_…`), not an Intacct JE key. Stripe's own Idempotency-Key on create
- * makes a crash-between-create-and-markPosted retry safe: `alreadyPending`
- * invoices are sent again rather than skipped.
+ * (`in_…`), not an Intacct JE key. After Stripe create, the Stripe id is
+ * written back onto the Sage AR invoice (the Apps Script wrote it to the Sheet).
+ * A second worker that sees `alreadyPending` waits for `markPosted` instead of
+ * creating again (Queue collection overlapping the Intacct webhook). Stripe's
+ * Idempotency-Key still covers a crash-between-create-and-markPosted: if the
+ * wait times out, create is retried with the same key.
  *
  * Dry-run flows through the poster: `{ created: false }` releases the claim
  * so the ledger is untouched, matching `runArBatch`.
  */
 
-import { postingKey, type PostingLedger } from '../idempotency/posting-ledger.js';
+import { postingKey, type LedgerRecord, type PostingLedger } from '../idempotency/posting-ledger.js';
 import {
   normalizeSageInvoice,
   SageNormalizeError,
@@ -44,10 +47,16 @@ export interface StripeInvoicePoster {
   create(draft: StripeCollectionDraft): Promise<StripeCollectResult>;
 }
 
+/** Echo the Stripe invoice id onto the Sage AR record (Apps Script write-back). */
+export interface SageStripeWriteBack {
+  recordStripeInvoiceId(sageInvoiceId: string, stripeInvoiceId: string): Promise<void>;
+}
+
 export interface SageToStripeDeps {
   readonly normalize: SageNormalizeConfig;
   readonly ledger: PostingLedger;
   readonly poster: StripeInvoicePoster;
+  readonly writeBack?: SageStripeWriteBack;
 }
 
 export type SageToStripeItemOutcome =
@@ -56,6 +65,8 @@ export type SageToStripeItemOutcome =
       readonly status: 'created';
       readonly stripeInvoiceId: string;
       readonly hostedInvoiceUrl?: string;
+      readonly sageWriteBack?: 'ok' | 'failed' | 'skipped';
+      readonly writeBackError?: string;
     }
   | {
       readonly sageInvoiceId: string;
@@ -87,6 +98,9 @@ export interface SageToStripeOutcome {
 
 /** Stripe + ledger calls per Sage invoice; cap in-flight posts on a poll. */
 const POST_CONCURRENCY = 8;
+/** How long a second worker waits for the first to finish Stripe create. */
+const PENDING_POLL_MS = 250;
+const PENDING_POLL_ATTEMPTS = 24;
 
 export async function runSageToStripe(
   invoices: readonly SageArInvoice[],
@@ -157,12 +171,36 @@ async function processOne(
         ...(existing?.intacctRef !== undefined ? { stripeInvoiceId: existing.intacctRef } : {}),
       };
     }
-    claimed = [...claim.claimed, ...claim.alreadyPending];
+    if (claim.claimed.length === 0 && claim.alreadyPending.length > 0) {
+      const existing = await waitForPosted(deps.ledger, key);
+      if (existing?.state === 'posted') {
+        return {
+          sageInvoiceId: draft.sageInvoiceId,
+          status: 'already-posted',
+          ...(existing.intacctRef !== undefined ? { stripeInvoiceId: existing.intacctRef } : {}),
+        };
+      }
+      claimed = [...claim.alreadyPending];
+    } else {
+      claimed = [...claim.claimed];
+    }
 
     const result = await deps.poster.create(draft);
     if (!result.created) {
-      await deps.ledger.release(claim.claimed);
+      await deps.ledger.release(claimed);
       return { sageInvoiceId: draft.sageInvoiceId, status: 'dry-run', payload: result.payload };
+    }
+
+    let sageWriteBack: 'ok' | 'failed' | 'skipped' = 'skipped';
+    let writeBackError: string | undefined;
+    if (deps.writeBack !== undefined) {
+      try {
+        await deps.writeBack.recordStripeInvoiceId(draft.sageInvoiceId, result.stripeInvoiceId);
+        sageWriteBack = 'ok';
+      } catch (error) {
+        sageWriteBack = 'failed';
+        writeBackError = error instanceof Error ? error.message : String(error);
+      }
     }
 
     await deps.ledger.markPosted(claimed, result.stripeInvoiceId);
@@ -170,6 +208,8 @@ async function processOne(
       sageInvoiceId: draft.sageInvoiceId,
       status: 'created',
       stripeInvoiceId: result.stripeInvoiceId,
+      sageWriteBack,
+      ...(writeBackError !== undefined ? { writeBackError } : {}),
       ...(result.hostedInvoiceUrl !== undefined ? { hostedInvoiceUrl: result.hostedInvoiceUrl } : {}),
     };
   } catch (error) {
@@ -182,6 +222,15 @@ async function processOne(
     }
     return failure(draft.sageInvoiceId, error);
   }
+}
+
+async function waitForPosted(ledger: PostingLedger, key: string): Promise<LedgerRecord | undefined> {
+  for (let attempt = 0; attempt < PENDING_POLL_ATTEMPTS; attempt += 1) {
+    const existing = await ledger.get(key);
+    if (existing?.state === 'posted') return existing;
+    await new Promise((resolve) => setTimeout(resolve, PENDING_POLL_MS));
+  }
+  return ledger.get(key);
 }
 
 function failure(sageInvoiceId: string, error: unknown): SageToStripeItemOutcome {

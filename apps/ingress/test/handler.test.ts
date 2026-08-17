@@ -66,9 +66,29 @@ describe('ingress handler', () => {
     expect(result.statusCode).toBe(202);
   });
 
+  it('queues PRD event types as stripe-event (store only)', async () => {
+    const body = JSON.stringify({
+      id: 'evt_2',
+      type: 'payout.paid',
+      data: { object: { id: 'po_1', amount: 50 } },
+    });
+    const result = await handler({ headers: { 'stripe-signature': signed(body) }, body });
+
+    expect(result.statusCode).toBe(202);
+    expect(enqueued).toEqual([
+      {
+        mode: 'stripe-event',
+        eventId: 'evt_2',
+        eventType: 'payout.paid',
+        objectId: 'po_1',
+        object: { id: 'po_1', amount: 50 },
+      },
+    ]);
+  });
+
   it('returns 200 and queues nothing for an event type we do not act on', async () => {
     // A 4xx would make Stripe retry an event we will never want.
-    const body = JSON.stringify({ id: 'evt_2', type: 'payout.paid', data: { object: {} } });
+    const body = JSON.stringify({ id: 'evt_2', type: 'product.created', data: { object: { id: 'prod_1' } } });
     const result = await handler({ headers: { 'stripe-signature': signed(body) }, body });
 
     expect(result.statusCode).toBe(200);

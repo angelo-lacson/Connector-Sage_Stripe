@@ -17,9 +17,16 @@ import { fileURLToPath } from 'node:url';
 
 import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
+  BatchWindowError,
+  DEFAULT_DATE_SLACK_DAYS,
+  buildArInvoiceJournal,
   invoiceDateOfUtc,
+  matchPayoutsToDeposits,
+  normalizeStripeInvoice,
+  windowById,
   windowFor,
   windowsForMonth,
+  type BatchWindow,
   type StripeInvoice,
 } from '@stripe-sage/core';
 import {
@@ -30,10 +37,17 @@ import {
   pick,
   QueuePublisher,
   require_,
+  type OperatorLedgerRow,
   type SecretBag,
 } from '@stripe-sage/aws';
 
-import { customerMapFrom, itemMapFrom, tenantFrom } from '../../worker/src/config.js';
+import {
+  MERCURY_DEPOSIT_WINDOW,
+  PAYOUT_EVENT_WINDOW,
+  depositsFromStore,
+  payoutsForWindow,
+} from '../../worker/src/bank-flow.js';
+import { customerMapFrom, itemMapFrom, normalizeConfigFrom, tenantFrom } from '../../worker/src/config.js';
 
 interface ApiGatewayEvent {
   readonly rawPath?: string;
@@ -121,18 +135,127 @@ function store(bag: SecretBag): OperatorStore {
   });
 }
 
+function exceptionKind(
+  windowId: string,
+  invoiceId: string,
+  invoice: StripeInvoice | undefined,
+  exceptions: Readonly<Record<string, string>>,
+): string | undefined {
+  if (exceptions[invoiceId] !== undefined) return exceptions[invoiceId];
+  const rec = invoice as unknown as Record<string, unknown> | undefined;
+  const related = rec?.['invoice'];
+  if (typeof related === 'string' && exceptions[related] !== undefined) return exceptions[related];
+  if (windowId === 'stripe:charge.failed' || windowId === 'stripe:invoice.payment_failed') {
+    return 'charge_failed';
+  }
+  return undefined;
+}
+
+function looksLikeStripeInvoice(invoice: unknown): invoice is StripeInvoice {
+  if (typeof invoice !== 'object' || invoice === null) return false;
+  const rec = invoice as Record<string, unknown>;
+  if (typeof rec['id'] !== 'string' || !rec['id'].startsWith('in_')) return false;
+  if (typeof rec['customer'] !== 'string' || rec['customer'] === '') return false;
+  if (typeof rec['created'] !== 'number') return false;
+  if (typeof rec['currency'] !== 'string') return false;
+  const lines = rec['lines'];
+  if (typeof lines !== 'object' || lines === null) return false;
+  return Array.isArray((lines as { data?: unknown }).data);
+}
+
+function resolveWindow(windowId: string | undefined): BatchWindow | { error: string } {
+  if (windowId !== undefined && windowId.trim() !== '') {
+    try {
+      return windowById(windowId.trim());
+    } catch (error) {
+      const message = error instanceof BatchWindowError ? error.message : String(error);
+      return { error: message };
+    }
+  }
+  return windowFor(invoiceDateOfUtc(Math.floor(Date.now() / 1000)));
+}
+
+function ledgerCounts(rows: readonly OperatorLedgerRow[], prefix: string): {
+  posted: number;
+  pending: number;
+  total: number;
+} {
+  const subset = rows.filter((row) => row.postingKey.startsWith(`${prefix}#`));
+  return {
+    posted: subset.filter((row) => row.state === 'posted').length,
+    pending: subset.filter((row) => row.state === 'pending').length,
+    total: subset.length,
+  };
+}
+
+async function resolvedItemMap(ops: OperatorStore, bag: SecretBag): Promise<Map<string, string>> {
+  const overlay = await ops.getMap('itemMap');
+  return overlay !== undefined ? new Map(overlay) : itemMapFrom(bag);
+}
+
+async function jePreviewFor(
+  bag: SecretBag,
+  ops: OperatorStore,
+  windowId: string,
+  invoice: unknown,
+): Promise<unknown> {
+  if (!looksLikeStripeInvoice(invoice)) return undefined;
+  try {
+    const lines = normalizeStripeInvoice(invoice, {
+      ...normalizeConfigFrom(bag),
+      itemMap: await resolvedItemMap(ops, bag),
+    });
+    const window = /^\d{4}-\d{2}-W\d{1,2}$/.test(windowId)
+      ? windowById(windowId)
+      : windowFor(invoiceDateOfUtc(invoice.created));
+    if (lines.length === 0) {
+      return { ok: true, skipped: true, window, lines: [] };
+    }
+    const journal = buildArInvoiceJournal(lines, {
+      postingDate: window.postingDate,
+      description: window.description,
+      tenant: tenantFrom(bag),
+    });
+    return {
+      ok: true,
+      skipped: false,
+      window,
+      lines: journal.map((line) => ({
+        lineNo: line.lineNo,
+        accountNo: line.accountNo,
+        debitCents: line.debitCents,
+        creditCents: line.creditCents,
+        itemCode: line.itemCode,
+        customerId: line.customerId,
+        memo: line.memo,
+        leg: line.source.leg,
+      })),
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 function summarizeInvoice(invoice: StripeInvoice | undefined): Record<string, unknown> {
-  if (invoice === undefined) return {};
-  const discount = (invoice.lines.data ?? []).reduce(
+  if (invoice === undefined || typeof invoice !== 'object' || invoice === null) return {};
+  const rec = invoice as unknown as Record<string, unknown>;
+  const lines = rec['lines'];
+  const lineData =
+    typeof lines === 'object' && lines !== null && Array.isArray((lines as { data?: unknown }).data)
+      ? ((lines as { data: { discount_amounts?: { amount: number }[] }[] }).data)
+      : [];
+  const discount = lineData.reduce(
     (sum, line) => sum + (line.discount_amounts ?? []).reduce((s, d) => s + d.amount, 0),
     0,
   );
+  const eventType = rec['stripe_event_type'];
+  const status = typeof rec['status'] === 'string' ? rec['status'] : undefined;
   return {
-    customer: invoice.customer,
-    status: invoice.status,
-    currency: invoice.currency,
-    total: invoice.total,
-    lineCount: invoice.lines.data.length,
+    ...(typeof rec['customer'] === 'string' ? { customer: rec['customer'] } : {}),
+    status: typeof eventType === 'string' ? eventType : status,
+    ...(typeof rec['currency'] === 'string' ? { currency: rec['currency'] } : {}),
+    ...(typeof rec['total'] === 'number' ? { total: rec['total'] } : {}),
+    lineCount: lineData.length,
     discountCents: discount,
   };
 }
@@ -172,6 +295,7 @@ async function handleApi(
       tenant: tenantFrom(bag),
       amountDerivation: pick(bag, 'AMOUNT_DERIVATION'),
       invoiceStatusRule: pick(bag, 'INVOICE_STATUS_RULE'),
+      jeTiming: pick(bag, 'JE_TIMING'),
       demoDefaultItemCode: pick(bag, 'DEMO_DEFAULT_ITEM_CODE', '') ?? '',
       batchScheduleEnabled: (pick(bag, 'BATCH_SCHEDULE_ENABLED', 'false') ?? 'false') === 'true',
       queues,
@@ -182,6 +306,7 @@ async function handleApi(
     const windowId = event.queryStringParameters?.['windowId'];
     const rows = await ops.listEvents(windowId);
     const skipped = new Set(await ops.getSkipped());
+    const exceptions = await ops.getExceptions();
     return json(200, {
       events: rows
         .map((row) => ({
@@ -190,6 +315,7 @@ async function handleApi(
           eventId: row.eventId,
           receivedAt: row.receivedAt,
           skipped: skipped.has(row.invoiceId),
+          exception: exceptionKind(row.windowId, row.invoiceId, row.invoice, exceptions),
           ...summarizeInvoice(row.invoice),
         }))
         .sort((a, b) => (b.receivedAt ?? '').localeCompare(a.receivedAt ?? '')),
@@ -206,7 +332,133 @@ async function handleApi(
       (l) => l.postingKey.includes(`#${invoiceId}#`) || l.intacctRef === invoiceId,
     );
     const skipped = (await ops.getSkipped()).includes(invoiceId);
-    return json(200, { ...row, skipped, ledger });
+    const exceptions = await ops.getExceptions();
+    const exception = exceptionKind(windowId, invoiceId, row.invoice, exceptions);
+    const jePreview = await jePreviewFor(bag, ops, windowId, row.invoice);
+    return json(200, { ...row, skipped, exception, ledger, ...(jePreview !== undefined ? { jePreview } : {}) });
+  }
+
+  if (method === 'GET' && rest === '/payout-matches') {
+    const resolved = resolveWindow(event.queryStringParameters?.['windowId']);
+    if ('error' in resolved) return json(400, { error: resolved.error });
+    const needle = (pick(bag, 'MERCURY_COUNTERPARTY_PATTERN', 'STRIPE') ?? 'STRIPE').trim();
+    const [payoutRows, depositRows, ledgerAll, lastRun] = await Promise.all([
+      ops.listEvents(PAYOUT_EVENT_WINDOW),
+      ops.listEvents(MERCURY_DEPOSIT_WINDOW),
+      ops.listLedger(),
+      ops.getEvent(`payout-match:${resolved.id}`, 'result'),
+    ]);
+    const payouts = payoutsForWindow(payoutRows, resolved);
+    const deposits = depositsFromStore(depositRows);
+    const match = matchPayoutsToDeposits(payouts, deposits, { counterpartyNeedle: needle });
+    const bankLedger = ledgerAll.filter((row) => row.postingKey.startsWith('GL-BANK#'));
+    const matchedIds = new Set(match.matched.map((row) => row.payout.payoutId));
+    const usedDeposits = new Set(match.matched.map((row) => row.deposit.depositId));
+    const payoutStatus = payouts.map((payout) => {
+      const bankRows = bankLedger.filter((row) => row.postingKey.startsWith(`GL-BANK#${payout.payoutId}#`));
+      const posted = bankRows.some((row) => row.state === 'posted');
+      const pending = bankRows.some((row) => row.state === 'pending');
+      const hit = match.matched.find((row) => row.payout.payoutId === payout.payoutId);
+      return {
+        ...payout,
+        status: posted ? 'posted' : pending ? 'pending' : matchedIds.has(payout.payoutId) ? 'matched' : 'pending_match',
+        depositId: hit?.deposit.depositId,
+        ledger: bankRows,
+      };
+    });
+    const lastInvoice = lastRun?.invoice as unknown as Record<string, unknown> | undefined;
+    return json(200, {
+      windowId: resolved.id,
+      window: resolved,
+      counterpartyNeedle: needle,
+      dateSlackDays: DEFAULT_DATE_SLACK_DAYS,
+      bankAccount: tenantFrom(bag).bankAccount ?? '',
+      payouts: payoutStatus,
+      deposits: deposits.map((deposit) => ({
+        ...deposit,
+        matchedTo: match.matched.find((row) => row.deposit.depositId === deposit.depositId)?.payout.payoutId,
+        used: usedDeposits.has(deposit.depositId),
+      })),
+      matched: match.matched.map((row) => ({
+        payoutId: row.payout.payoutId,
+        depositId: row.deposit.depositId,
+        amountCents: row.payout.amountCents,
+        arrivalDate: row.payout.arrivalDate,
+        postedDate: row.deposit.postedDate,
+      })),
+      pendingMatch: match.pendingMatch,
+      lastRun:
+        lastRun === undefined
+          ? null
+          : {
+              receivedAt: lastRun.receivedAt,
+              matched: lastInvoice?.['matched'] ?? [],
+              pendingMatch: lastInvoice?.['pendingMatch'] ?? [],
+            },
+      ledger: bankLedger.filter((row) => row.windowId === resolved.id),
+    });
+  }
+
+  if (method === 'GET' && rest === '/reconciliation') {
+    const resolved = resolveWindow(event.queryStringParameters?.['windowId']);
+    if ('error' in resolved) return json(400, { error: resolved.error });
+    const [events, allLedger, exceptions, balanceRow, payoutRow, skipped] = await Promise.all([
+      ops.listEvents(resolved.id),
+      ops.listLedger(),
+      ops.getExceptions(),
+      ops.getEvent(`balance-control:${resolved.id}`, 'result'),
+      ops.getEvent(`payout-match:${resolved.id}`, 'result'),
+      ops.getSkipped(),
+    ]);
+    const windowLedger = allLedger.filter((row) => row.windowId === resolved.id);
+    const balanceInvoice = balanceRow?.invoice as unknown as Record<string, unknown> | undefined;
+    const payoutInvoice = payoutRow?.invoice as unknown as Record<string, unknown> | undefined;
+    const windowExceptions = events
+      .map((row) => ({
+        invoiceId: row.invoiceId,
+        kind: exceptionKind(row.windowId, row.invoiceId, row.invoice, exceptions),
+      }))
+      .filter((row) => row.kind !== undefined);
+    return json(200, {
+      generatedAt: new Date().toISOString(),
+      windowId: resolved.id,
+      window: resolved,
+      dryRun: isDryRun(bag),
+      tenant: tenantFrom(bag),
+      queues: await queueDepth(bag),
+      ledger: {
+        glAr: ledgerCounts(windowLedger, 'GL-AR'),
+        glActivity: ledgerCounts(windowLedger, 'GL-ACTIVITY'),
+        glBank: ledgerCounts(windowLedger, 'GL-BANK'),
+        glBalance: ledgerCounts(windowLedger, 'GL-BALANCE'),
+        sageCash: ledgerCounts(allLedger, 'SAGE-CASH'),
+        sageStripe: ledgerCounts(allLedger, 'SAGE-STRIPE'),
+      },
+      events: {
+        invoices: events.filter((row) => row.invoiceId.startsWith('in_')).length,
+        skippedInWindow: events.filter((row) => skipped.includes(row.invoiceId)).length,
+      },
+      exceptions: windowExceptions,
+      allExceptions: Object.entries(exceptions).map(([invoiceId, kind]) => ({ invoiceId, kind })),
+      balanceControl:
+        balanceRow === undefined
+          ? null
+          : {
+              receivedAt: balanceRow.receivedAt,
+              residualCents: balanceInvoice?.['residualCents'],
+              reason: balanceInvoice?.['reason'],
+              posted: balanceInvoice?.['posted'],
+              summary: balanceInvoice?.['summary'],
+            },
+      payoutMatch:
+        payoutRow === undefined
+          ? null
+          : {
+              receivedAt: payoutRow.receivedAt,
+              matched: payoutInvoice?.['matched'] ?? [],
+              pendingMatch: payoutInvoice?.['pendingMatch'] ?? [],
+            },
+    });
   }
 
   if (method === 'GET' && rest === '/ledger') {
@@ -273,6 +525,12 @@ async function replay(bag: SecretBag, ops: OperatorStore, raw: unknown): Promise
     windowId?: string;
     invoiceId?: string;
     sageInvoiceKey?: string;
+    depositId?: string;
+    amountCents?: number;
+    postedDate?: string;
+    counterparty?: string;
+    startDate?: string;
+    endDate?: string;
   };
   const publisher = new QueuePublisher();
   const kind = body.kind ?? 'invoice';
@@ -293,6 +551,45 @@ async function replay(bag: SecretBag, ops: OperatorStore, raw: unknown): Promise
     return json(202, { queued: true, kind, sageInvoiceKey, messageId });
   }
 
+  if (kind === 'activity' || kind === 'balance-control' || kind === 'request-reports' || kind === 'bank-payout') {
+    const windowId = body.windowId ?? '';
+    if (windowId === '') return json(400, { error: 'windowId is required' });
+    const messageId = await publisher.enqueue({ mode: kind, windowId });
+    log.info('dashboard_queue_activity', { kind, windowId, messageId });
+    return json(202, { queued: true, kind, windowId, messageId });
+  }
+
+  if (kind === 'mercury-ingest') {
+    const startDate = body.startDate?.trim() || undefined;
+    const endDate = body.endDate?.trim() || undefined;
+    const messageId = await publisher.enqueue({
+      mode: 'mercury-ingest',
+      ...(startDate !== undefined ? { startDate } : {}),
+      ...(endDate !== undefined ? { endDate } : {}),
+    });
+    log.info('dashboard_mercury_ingest', { startDate, endDate, messageId });
+    return json(202, { queued: true, kind, startDate, endDate, messageId });
+  }
+
+  if (kind === 'mercury-deposit') {
+    const depositId = body.depositId?.trim() ?? '';
+    const postedDate = body.postedDate?.trim() ?? '';
+    const amountCents = body.amountCents;
+    const counterparty = (body.counterparty ?? 'STRIPE').trim() || 'STRIPE';
+    if (depositId === '' || postedDate === '' || typeof amountCents !== 'number' || amountCents <= 0) {
+      return json(400, { error: 'depositId, amountCents, and postedDate are required' });
+    }
+    const messageId = await publisher.enqueue({
+      mode: 'mercury-deposit',
+      depositId,
+      amountCents,
+      postedDate,
+      counterparty,
+    });
+    log.info('dashboard_mercury_deposit', { depositId, amountCents, postedDate, messageId });
+    return json(202, { queued: true, kind, depositId, amountCents, postedDate, messageId });
+  }
+
   if (kind === 'invoice') {
     const windowId = body.windowId ?? '';
     const invoiceId = body.invoiceId ?? '';
@@ -302,6 +599,19 @@ async function replay(bag: SecretBag, ops: OperatorStore, raw: unknown): Promise
     const skipped = await ops.getSkipped();
     if (skipped.includes(invoiceId)) {
       await ops.putSkipped(skipped.filter((id) => id !== invoiceId));
+    }
+    if (windowId.startsWith('stripe:')) {
+      const eventType = windowId.slice('stripe:'.length);
+      const object = (row.invoice ?? {}) as unknown as Record<string, unknown>;
+      const messageId = await publisher.enqueue({
+        mode: 'stripe-event',
+        eventId: `replay_${row.eventId}`,
+        eventType,
+        objectId: row.invoiceId,
+        object,
+      });
+      log.info('dashboard_replay_stripe_event', { invoiceId, windowId, eventType, messageId });
+      return json(202, { queued: true, kind: 'stripe-event', invoiceId, windowId, messageId });
     }
     const messageId = await publisher.enqueue({
       mode: 'invoice',

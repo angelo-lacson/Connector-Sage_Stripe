@@ -1,10 +1,7 @@
 node_modules/
-memory/
 dist/
 *.tsbuildinfo
 coverage/
-PRDrelated/
-docs/
 
 # never commit secrets — all runtime config comes from AWS Secrets Manager
 .env
@@ -14,6 +11,11 @@ docs/
 # local scratch
 .DS_Store
 *.log
+
+# finance source packs and Cursor skill copies — not the connector
+PRDrelated/
+.agents/
+skills-lock.json
 
 # LibreOffice lock files
 .~lock.*#

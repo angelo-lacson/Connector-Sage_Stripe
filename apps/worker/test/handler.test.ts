@@ -6,7 +6,9 @@ const ORIGINAL = { ...process.env };
 /** In-memory stand-ins for the two DynamoDB adapters. */
 const recorded: unknown[] = [];
 let windowEvents: unknown[] = [];
+const windows: Record<string, unknown[]> = {};
 const ledgerCalls: string[] = [];
+const exceptions: Record<string, string> = {};
 
 vi.mock('@stripe-sage/aws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@stripe-sage/aws')>();
@@ -17,8 +19,8 @@ vi.mock('@stripe-sage/aws', async (importOriginal) => {
         recorded.push(event);
         return Promise.resolve(true);
       }
-      listForWindow(): Promise<unknown[]> {
-        return Promise.resolve(windowEvents);
+      listForWindow(windowId: string): Promise<unknown[]> {
+        return Promise.resolve(windows[windowId] ?? windowEvents);
       }
     },
     DynamoPostingLedger: class {
@@ -35,6 +37,25 @@ vi.mock('@stripe-sage/aws', async (importOriginal) => {
         return Promise.resolve();
       }
       get(): Promise<undefined> {
+        return Promise.resolve(undefined);
+      }
+    },
+    OperatorStore: class {
+      getSkipped(): Promise<string[]> {
+        return Promise.resolve([]);
+      }
+      getExceptions(): Promise<Record<string, string>> {
+        return Promise.resolve({ ...exceptions });
+      }
+      setException(invoiceId: string, kind: string): Promise<void> {
+        exceptions[invoiceId] = kind;
+        return Promise.resolve();
+      }
+      clearException(invoiceId: string): Promise<void> {
+        delete exceptions[invoiceId];
+        return Promise.resolve();
+      }
+      getMap(): Promise<undefined> {
         return Promise.resolve(undefined);
       }
     },
@@ -69,6 +90,7 @@ const BASE_CONFIG = {
   LEDGER_TABLE_NAME: 'ledger',
   AMOUNT_DERIVATION: 'net',
   INVOICE_STATUS_RULE: 'every',
+  JE_TIMING: 'on_finalized',
   ITEM_MAP_JSON: '{"price_1":"PR-007"}',
 };
 
@@ -76,6 +98,8 @@ beforeEach(() => {
   recorded.length = 0;
   ledgerCalls.length = 0;
   windowEvents = [];
+  for (const key of Object.keys(windows)) delete windows[key];
+  for (const key of Object.keys(exceptions)) delete exceptions[key];
   __setSecretCache(BASE_CONFIG);
 });
 afterEach(() => {
@@ -201,6 +225,28 @@ describe('worker — closing a batch window', () => {
     expect(ledgerCalls, 'nothing claimed before normalisation succeeds').toEqual([]);
   });
 
+  it('flags an unmapped item on a single invoice instead of retrying forever', async () => {
+    __setSecretCache({ ...BASE_CONFIG, ITEM_MAP_JSON: '{}', CONFIG_TABLE_NAME: 'config' });
+    const result = (await handler({
+      Records: [
+        {
+          messageId: 'm1',
+          body: JSON.stringify({
+            mode: 'invoice',
+            eventId: 'evt_1',
+            invoiceId: 'in_a',
+            windowId: '2025-12-W5',
+            invoice: invoice('in_a'),
+          }),
+        },
+      ],
+    })) as { batchItemFailures: unknown[] };
+
+    expect(result.batchItemFailures).toEqual([]);
+    expect(exceptions).toEqual({ in_a: 'unmapped_item' });
+    expect(ledgerCalls).toEqual([]);
+  });
+
   it('rejects an invoice from a different window rather than posting it into this one', async () => {
     windowEvents = [{ invoice: invoice('in_jan', Date.UTC(2026, 0, 5, 12) / 1000) }];
     await expect(handler({ mode: 'batch', windowId: '2025-12-W5' })).rejects.toMatchObject({
@@ -252,6 +298,11 @@ describe('worker — Sage → Stripe collection', () => {
     expect(outcome.dryRunCount).toBe(1);
     expect(outcome.failed).toBe(0);
     expect(outcome.results[0]?.status).toBe('dry-run');
+    const payload = (outcome.results[0] as { payload?: { invoice?: Record<string, string> } }).payload;
+    expect(payload?.invoice?.collection_method).toBe('send_invoice');
+    expect(payload?.invoice?.['metadata[intacct_invoice_number]']).toBe('INV-36');
+    expect(payload?.invoice?.['metadata[intacct_customer_id]']).toBe('cus_demo');
+    expect(payload?.invoice?.['metadata[sage_invoice_id]']).toBe('36');
     expect(ledgerCalls).toEqual(['claim:1:sage-to-stripe', 'release:1']);
   });
 
@@ -274,5 +325,361 @@ describe('worker — Sage → Stripe collection', () => {
     expect(outcome.failed).toBe(1);
     expect(outcome.results[0]?.code).toBe('SAGE_UNMAPPED_CUSTOMER');
     expect(ledgerCalls).toEqual([]);
+  });
+});
+
+describe('worker — observed Stripe events', () => {
+  it('records a payout without claiming the posting ledger', async () => {
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_po',
+      eventType: 'payout.paid',
+      objectId: 'po_1',
+      object: { id: 'po_1', amount: 99 },
+    })) as { recorded: boolean; posted: boolean; windowId: string };
+
+    expect(outcome).toMatchObject({
+      recorded: true,
+      posted: false,
+      windowId: 'stripe:payout.paid',
+    });
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        eventId: 'evt_po',
+        invoiceId: 'po_1',
+        windowId: 'stripe:payout.paid',
+        invoice: expect.objectContaining({ id: 'po_1', stripe_event_type: 'payout.paid', amount: 99 }),
+      }),
+    ]);
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('does not post GL-AR from invoice.paid when timing is on_finalized', async () => {
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid',
+      eventType: 'invoice.paid',
+      objectId: 'in_a',
+      object: invoice('in_a'),
+    })) as { posted: boolean };
+
+    expect(outcome.posted).toBe(false);
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('posts GL-AR from invoice.paid when timing is on_paid', async () => {
+    __setSecretCache({ ...BASE_CONFIG, JE_TIMING: 'on_paid', CONFIG_TABLE_NAME: 'config' });
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid',
+      eventType: 'invoice.paid',
+      objectId: 'in_a',
+      object: invoice('in_a'),
+    })) as { recorded: boolean; arWindowId: string };
+
+    expect(outcome.recorded).toBe(true);
+    expect(outcome.arWindowId).toBe('2025-12-W5');
+    expect(ledgerCalls).toEqual(['claim:1:2025-12-W5', 'release:1']);
+  });
+
+  it('records invoice.finalized without posting when timing is on_paid', async () => {
+    __setSecretCache({ ...BASE_CONFIG, JE_TIMING: 'on_paid' });
+    const outcome = (await handler({
+      Records: [
+        {
+          messageId: 'm1',
+          body: JSON.stringify({
+            mode: 'invoice',
+            eventId: 'evt_1',
+            invoiceId: 'in_a',
+            windowId: '2025-12-W5',
+            invoice: invoice('in_a'),
+          }),
+        },
+      ],
+    })) as { batchItemFailures: unknown[] };
+
+    expect(outcome.batchItemFailures).toEqual([]);
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('flags charge.failed against the related invoice and does not post', async () => {
+    __setSecretCache({ ...BASE_CONFIG, CONFIG_TABLE_NAME: 'config' });
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_fail',
+      eventType: 'charge.failed',
+      objectId: 'ch_1',
+      object: { id: 'ch_1', invoice: 'in_a' },
+    })) as { exception?: string; posted: boolean };
+
+    expect(outcome).toMatchObject({ posted: false, exception: 'charge_failed' });
+    expect(exceptions).toEqual({ in_a: 'charge_failed' });
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('clears a charge_failed exception when invoice.paid arrives', async () => {
+    __setSecretCache({ ...BASE_CONFIG, CONFIG_TABLE_NAME: 'config' });
+    exceptions['in_a'] = 'charge_failed';
+    await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid',
+      eventType: 'invoice.paid',
+      objectId: 'in_a',
+      object: invoice('in_a'),
+    });
+    expect(exceptions['in_a']).toBeUndefined();
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('invoice.paid on a Leg B invoice dry-runs cash apply and does not post GL-AR', async () => {
+    __setSecretCache({ ...BASE_CONFIG, TENANT_BANK_ACCOUNT: '10000' });
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid_legb',
+      eventType: 'invoice.paid',
+      objectId: 'in_legb',
+      object: {
+        ...invoice('in_legb'),
+        amount_paid: 100,
+        metadata: { sage_invoice_id: '66', intacct_customer_id: 'cus_V4236UthgoMmrv' },
+      },
+    })) as { posted: boolean; cashApply?: { reason: string; sageInvoiceId: string } };
+
+    expect(outcome.posted).toBe(false);
+    expect(outcome.cashApply).toMatchObject({
+      reason: 'dry-run',
+      sageInvoiceId: '66',
+      stripeInvoiceId: 'in_legb',
+    });
+    expect(ledgerCalls).toEqual(['claim:1:sage-cash', 'release:1']);
+  });
+});
+
+describe('worker — activity JE', () => {
+  it('dry-run posts nothing and uses the charge fallback when no report is stored', async () => {
+    windows['stripe:charge.succeeded'] = [
+      {
+        invoice: {
+          id: 'ch_1',
+          amount: 1000,
+          created: Date.UTC(2026, 7, 16, 12) / 1000,
+          customer: 'cus_a',
+          balance_transaction: { id: 'txn_1', amount: 1000, fee: 59, net: 941 },
+        },
+      },
+    ];
+    windows['stripe:charge.refunded'] = [];
+
+    const outcome = (await handler({ mode: 'activity', windowId: '2026-08-W3' })) as {
+      posted: boolean;
+      source: string;
+      journalLineCount: number;
+      claimedSettlements: number;
+    };
+
+    expect(outcome).toMatchObject({
+      posted: false,
+      source: 'charge-fallback',
+      claimedSettlements: 1,
+      journalLineCount: 3,
+    });
+    expect(ledgerCalls).toEqual(['claim:3:2026-08-W3', 'release:3']);
+  });
+
+  it('omits ACTIVITY_EXCLUDED_CUSTOMER_IDS from the activity journal', async () => {
+    __setSecretCache({
+      ...BASE_CONFIG,
+      ACTIVITY_EXCLUDED_CUSTOMER_IDS: '["cus_skip"]',
+    });
+    windows['stripe:charge.succeeded'] = [
+      {
+        invoice: {
+          id: 'ch_keep',
+          amount: 1000,
+          created: Date.UTC(2026, 7, 16, 12) / 1000,
+          customer: 'cus_a',
+          balance_transaction: { id: 'txn_keep', amount: 1000, fee: 59, net: 941 },
+        },
+      },
+      {
+        invoice: {
+          id: 'ch_skip',
+          amount: 2000,
+          created: Date.UTC(2026, 7, 16, 13) / 1000,
+          customer: 'cus_skip',
+          balance_transaction: { id: 'txn_skip', amount: 2000, fee: 0, net: 2000 },
+        },
+      },
+    ];
+    windows['stripe:charge.refunded'] = [];
+
+    const outcome = (await handler({ mode: 'activity', windowId: '2026-08-W3' })) as {
+      claimedSettlements: number;
+    };
+    expect(outcome.claimedSettlements).toBe(1);
+    expect(ledgerCalls[0]).toBe('claim:3:2026-08-W3');
+  });
+
+  it('prefers a stored itemized CSV over charges', async () => {
+    windows['report:2026-08-W3'] = [
+      {
+        invoiceId: 'balance_change_from_activity.itemized.7',
+        invoice: {
+          csv: 'balance_transaction_id,reporting_category,customer_id,gross,fee,net\ntxn_r,charge,cus_a,10.00,0.59,9.41\n',
+        },
+      },
+    ];
+
+    const outcome = (await handler({ mode: 'activity', windowId: '2026-08-W3' })) as { source: string };
+    expect(outcome.source).toBe('itemized-report');
+    expect(ledgerCalls[0]).toBe('claim:3:2026-08-W3');
+  });
+
+  it('stores a report CSV without posting a JE', async () => {
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_frr',
+      eventType: 'reporting.report_run.succeeded',
+      objectId: 'frr_1',
+      object: {
+        id: 'frr_1',
+        report_type: 'balance.summary.2',
+        parameters: { interval_start: Date.UTC(2026, 7, 16) / 1000, interval_end: Date.UTC(2026, 7, 17) / 1000 },
+        result: { url: '' },
+      },
+    })) as { posted: boolean; csvStored: boolean; reportWindowId?: string };
+
+    expect(outcome).toMatchObject({ posted: false, csvStored: false, reportWindowId: '2026-08-W3' });
+    expect(ledgerCalls).toEqual([]);
+    expect(recorded.some((row) => (row as { windowId: string }).windowId === 'report:2026-08-W3')).toBe(true);
+  });
+
+  it('balance-control without a summary report does not claim', async () => {
+    const outcome = (await handler({ mode: 'balance-control', windowId: '2026-08-W3' })) as {
+      posted: boolean;
+      reason: string;
+    };
+    expect(outcome).toEqual({ posted: false, reason: 'no-summary-report', windowId: '2026-08-W3' });
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('bank-payout with a Mercury match dry-runs Dr 10000 / Cr 10022', async () => {
+    __setSecretCache({ ...BASE_CONFIG, TENANT_BANK_ACCOUNT: '10000' });
+    windows['stripe:payout.paid'] = [
+      {
+        invoiceId: 'po_1',
+        invoice: { id: 'po_1', amount: 100, arrival_date: Date.UTC(2026, 7, 16) / 1000 },
+      },
+    ];
+    windows['mercury:deposits'] = [
+      {
+        invoiceId: 'dep_1',
+        invoice: { id: 'dep_1', amountCents: 100, postedDate: '2026-08-16', counterparty: 'STRIPE' },
+      },
+    ];
+    const outcome = (await handler({ mode: 'bank-payout', windowId: '2026-08-W3' })) as {
+      posted: boolean;
+      reason: string;
+      claimedPayouts: number;
+    };
+    expect(outcome).toMatchObject({ posted: false, reason: 'dry-run', claimedPayouts: 1 });
+    expect(ledgerCalls[0]).toMatch(/^claim:2:/);
+    expect(ledgerCalls.some((row) => row.startsWith('release:'))).toBe(true);
+    expect(recorded.some((row) => (row as { windowId: string }).windowId === 'payout-match:2026-08-W3')).toBe(
+      true,
+    );
+  });
+
+  it('bank-payout does not claim when the payout has no Mercury match', async () => {
+    __setSecretCache({ ...BASE_CONFIG, TENANT_BANK_ACCOUNT: '10000' });
+    windows['stripe:payout.paid'] = [
+      {
+        invoiceId: 'po_unmatched',
+        invoice: { id: 'po_unmatched', amount: 100, arrival_date: Date.UTC(2026, 7, 16) / 1000 },
+      },
+    ];
+    windows['mercury:deposits'] = [];
+    const outcome = (await handler({ mode: 'bank-payout', windowId: '2026-08-W3' })) as {
+      posted: boolean;
+      reason: string;
+      pendingMatch: number;
+    };
+    expect(outcome).toMatchObject({ posted: false, reason: 'no-matches', pendingMatch: 1 });
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('mercury-deposit stores the seeded row for later matching', async () => {
+    const outcome = (await handler({
+      mode: 'mercury-deposit',
+      depositId: 'dep_seed',
+      amountCents: 250,
+      postedDate: '2026-08-16',
+      counterparty: 'STRIPE',
+    })) as { recorded: boolean; depositId: string };
+    expect(outcome).toEqual({
+      recorded: true,
+      depositId: 'dep_seed',
+      amountCents: 250,
+      postedDate: '2026-08-16',
+      counterparty: 'STRIPE',
+    });
+    expect(recorded[0]).toMatchObject({
+      eventId: 'mercury:dep_seed',
+      windowId: 'mercury:deposits',
+      invoiceId: 'dep_seed',
+    });
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('mercury-ingest stores live credits and skips debits', async () => {
+    __setSecretCache({
+      ...BASE_CONFIG,
+      MERCURY_API_TOKEN: 'secret-token:test',
+      MERCURY_ACCOUNT_ID: 'acct-1996',
+      MERCURY_API_BASE_URL: 'https://api-sandbox.mercury.com/api/v1',
+    });
+    const fetchMock = vi.fn((url: string | URL | Request) => {
+      expect(String(url)).toContain('/account/acct-1996/transactions');
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            transactions: [
+              {
+                id: 'tx-credit',
+                amount: 20.99,
+                status: 'sent',
+                postedAt: '2026-08-16T21:23:13.808243Z',
+                counterpartyName: 'Venmo',
+              },
+              {
+                id: 'tx-debit',
+                amount: -10,
+                status: 'sent',
+                postedAt: '2026-08-16T21:23:13.808243Z',
+                counterpartyName: 'ATM',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const outcome = (await handler({ mode: 'mercury-ingest', startDate: '2026-08-01' })) as {
+        credits: number;
+        fetched: number;
+        deposits: { depositId: string; counterparty: string; amountCents: number; postedDate: string }[];
+      };
+      expect(outcome).toMatchObject({ fetched: 2, credits: 1 });
+      expect(outcome.deposits).toEqual([
+        { depositId: 'tx-credit', amountCents: 2099, postedDate: '2026-08-16', counterparty: 'Venmo' },
+      ]);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({ eventId: 'mercury:tx-credit', windowId: 'mercury:deposits' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

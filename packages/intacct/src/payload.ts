@@ -55,8 +55,8 @@ export interface IntacctJournalLinePayload {
   readonly description: string;
   readonly dimensions: {
     readonly location: { readonly id: string };
-    readonly customer: { readonly id: string };
-    readonly item: { readonly id: string };
+    readonly customer?: { readonly id: string };
+    readonly item?: { readonly id: string };
   };
 }
 
@@ -110,6 +110,12 @@ function toLinePayload(line: JournalLine, opts: PayloadOptions): IntacctJournalL
       ? { [opts.serviceProviderField]: line.serviceProvider }
       : {};
 
+  const dimensions: IntacctJournalLinePayload['dimensions'] = {
+    location: { id: line.locationId },
+    ...(line.customerId !== '' ? { customer: { id: line.customerId } } : {}),
+    ...(line.itemCode !== '' ? { item: { id: line.itemCode } } : {}),
+  };
+
   return {
     ...serviceProvider,
     glAccount: { id: line.accountNo },
@@ -117,10 +123,6 @@ function toLinePayload(line: JournalLine, opts: PayloadOptions): IntacctJournalL
     // Integer cents → exact 2-dp decimal string. REST requires a string type.
     txnAmount: formatCents(cents),
     description: line.memo,
-    dimensions: {
-      location: { id: line.locationId },
-      customer: { id: line.customerId },
-      item: { id: line.itemCode },
-    },
+    dimensions,
   };
 }

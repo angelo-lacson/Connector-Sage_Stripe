@@ -79,12 +79,27 @@ describe('classifyStripeEvent', () => {
     });
   });
 
-  it('ignores unrelated event types without dropping the id', () => {
-    const body = JSON.stringify({ id: 'evt_2', type: 'payout.paid', data: { object: {} } });
+  it('records payout.paid for later builders instead of ignoring it', () => {
+    const body = JSON.stringify({
+      id: 'evt_2',
+      type: 'payout.paid',
+      data: { object: { id: 'po_1', amount: 100 } },
+    });
     expect(classifyStripeEvent(body)).toEqual({
-      kind: 'ignored',
+      kind: 'record',
       eventId: 'evt_2',
       eventType: 'payout.paid',
+      objectId: 'po_1',
+      object: { id: 'po_1', amount: 100 },
+    });
+  });
+
+  it('still ignores event types the PRD does not list', () => {
+    const body = JSON.stringify({ id: 'evt_x', type: 'product.created', data: { object: { id: 'prod_1' } } });
+    expect(classifyStripeEvent(body)).toEqual({
+      kind: 'ignored',
+      eventId: 'evt_x',
+      eventType: 'product.created',
     });
   });
 
