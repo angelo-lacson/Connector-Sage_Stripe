@@ -59,6 +59,29 @@ Parameters:
       price/product (Dashboard and Leg B invoices are often amount-only).
       Leave empty in production so unmapped catalogue items still fail loud.
 
+  ActivityExcludedCustomerIds:
+    Type: String
+    Default: '["cus_V5EfDAchVcIUzS"]'
+    Description: >-
+      JSON array of Stripe cus_* ids omitted from the activity JE only (not
+      GL-AR). Emergence demo default is a sandbox customer missing in Sage.
+
+  CollectionMethodJson:
+    Type: String
+    Default: '{}'
+    Description: >-
+      JSON object of Stripe cus_* or Sage customer id → send_invoice |
+      charge_automatically. Empty means every Leg B invoice is send_invoice
+      (hosted link, no auto-charge, no email).
+
+  IntacctStripeInvoiceField:
+    Type: String
+    Default: referenceNumber
+    Description: >-
+      AR invoice REST field that receives the Stripe in_… id after Leg B create.
+      referenceNumber is visible on the Emergence invoice. Posted invoices may
+      reject the patch.
+
   AmountDerivation:
     Type: String
     AllowedValues: [net, gross]
@@ -76,6 +99,14 @@ Parameters:
       Q13. "every" reproduces the December file, which includes 8 voided and 2
       draft invoices. "paid-and-open" is the behaviour we expect finance to
       confirm, and is the safer default for posting.
+
+  JeTiming:
+    Type: String
+    AllowedValues: [on_finalized, on_paid, weekly_batch]
+    Default: on_finalized
+    Description: >-
+      When GL-AR posts. Emergence demo is on_finalized. TUT is on_paid.
+      AutoHub production later is weekly_batch (Monday schedule).
 
   TenantName:
     Type: String
@@ -96,6 +127,28 @@ Parameters:
       These four are the December reference file's identifiers, which belong to
       ERO's Sage company. Override them for any other company — that is the
       whole reason they are parameters.
+  TenantStripeBalanceAccount:
+    Type: String
+    Default: '10022'
+    Description: Stripe wallet (activity Dr). Never a bank cash account.
+  TenantFeeAccount:
+    Type: String
+    Default: '67010'
+    Description: Merchant fees (activity Dr).
+  TenantBalanceContraAccount:
+    Type: String
+    Default: ''
+    Description: >-
+      Balance-control contra. Empty stores the residual and does not post a JE
+      (finance has not named this account).
+  TenantBankAccount:
+    Type: String
+    Default: '10000'
+    Description: Mercury bank cash. Bank-payout Dr. Empty skips the JE after matching.
+  MercuryCounterpartyPattern:
+    Type: String
+    Default: STRIPE
+    Description: Case-insensitive substring required on a Mercury deposit counterparty.
   TenantServiceProviderField:
     Type: String
     Default: ''
@@ -269,13 +322,22 @@ Resources:
           DRY_RUN: !Ref DryRun
           AMOUNT_DERIVATION: !Ref AmountDerivation
           INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
+          JE_TIMING: !Ref JeTiming
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
           TENANT_AR_ACCOUNT: !Ref TenantArAccount
           TENANT_DEFERRED_REVENUE_ACCOUNT: !Ref TenantDeferredRevenueAccount
           TENANT_LOCATION_ID: !Ref TenantLocationId
+          TENANT_STRIPE_BALANCE_ACCOUNT: !Ref TenantStripeBalanceAccount
+          TENANT_FEE_ACCOUNT: !Ref TenantFeeAccount
+          TENANT_BALANCE_CONTRA_ACCOUNT: !Ref TenantBalanceContraAccount
+          TENANT_BANK_ACCOUNT: !Ref TenantBankAccount
+          MERCURY_COUNTERPARTY_PATTERN: !Ref MercuryCounterpartyPattern
           TENANT_SERVICE_PROVIDER_FIELD: !Ref TenantServiceProviderField
           DEMO_DEFAULT_ITEM_CODE: !Ref DemoDefaultItemCode
+          ACTIVITY_EXCLUDED_CUSTOMER_IDS: !Ref ActivityExcludedCustomerIds
+          COLLECTION_METHOD_JSON: !Ref CollectionMethodJson
+          INTACCT_STRIPE_INVOICE_FIELD: !Ref IntacctStripeInvoiceField
           CONFIG_TABLE_NAME: !Ref ConfigTable
       Policies:
         - AWSSecretsManagerGetSecretValuePolicy:
@@ -286,7 +348,7 @@ Resources:
             TableName: !Ref EventTable
         - DynamoDBCrudPolicy:
             TableName: !Ref LedgerTable
-        - DynamoDBReadPolicy:
+        - DynamoDBCrudPolicy:
             TableName: !Ref ConfigTable
       Events:
         QueueEvent:
@@ -323,13 +385,20 @@ Resources:
           DRY_RUN: !Ref DryRun
           AMOUNT_DERIVATION: !Ref AmountDerivation
           INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
+          JE_TIMING: !Ref JeTiming
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
           TENANT_AR_ACCOUNT: !Ref TenantArAccount
           TENANT_DEFERRED_REVENUE_ACCOUNT: !Ref TenantDeferredRevenueAccount
           TENANT_LOCATION_ID: !Ref TenantLocationId
+          TENANT_STRIPE_BALANCE_ACCOUNT: !Ref TenantStripeBalanceAccount
+          TENANT_FEE_ACCOUNT: !Ref TenantFeeAccount
+          TENANT_BALANCE_CONTRA_ACCOUNT: !Ref TenantBalanceContraAccount
+          TENANT_BANK_ACCOUNT: !Ref TenantBankAccount
           TENANT_SERVICE_PROVIDER_FIELD: !Ref TenantServiceProviderField
           DEMO_DEFAULT_ITEM_CODE: !Ref DemoDefaultItemCode
+          ACTIVITY_EXCLUDED_CUSTOMER_IDS: !Ref ActivityExcludedCustomerIds
+          MERCURY_COUNTERPARTY_PATTERN: !Ref MercuryCounterpartyPattern
           BATCH_SCHEDULE_ENABLED: !Ref BatchScheduleEnabled
       Policies:
         - AWSSecretsManagerGetSecretValuePolicy:
@@ -492,7 +561,7 @@ Resources:
 
 Outputs:
   WebhookUrl:
-    Description: Register this as the Stripe endpoint for invoice.finalized.
+    Description: Stripe webhook (invoice.finalized posts AR; other PRD types are recorded).
     Value: !Sub https://${WebhookApi}.execute-api.${AWS::Region}.amazonaws.com/stripe/webhook
   IntacctWebhookUrl:
     Description: >-

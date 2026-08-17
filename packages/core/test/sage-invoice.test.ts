@@ -38,11 +38,38 @@ describe('normalizeSageInvoice', () => {
       draft: {
         sageInvoiceId: '36',
         sageInvoiceNumber: 'INV-36',
+        sageCustomerId: 'cus_V4236UthgoMmrv',
         customerId: 'cus_V4236UthgoMmrv',
+        customerName: '',
+        collectionMethod: 'send_invoice',
         currency: 'usd',
         invoiceDate: '2026-08-13',
         lines: [{ sageLineId: '1', description: 'PR-003 Online Offer', amountCents: 50000 }],
       },
+    });
+  });
+
+  it('stamps TUT-style Sage ids and Auto Charge = Yes as charge_automatically', () => {
+    const result = normalizeSageInvoice(
+      invoice({
+        number: 'TUI-10428',
+        customerId: 'TUC-1001',
+        customerName: 'Castle Mazda',
+      }),
+      {
+        customerMap: new Map([['TUC-1001', 'cus_mapped']]),
+        locationId: '200',
+        collectionMethods: new Map([['cus_mapped', 'charge_automatically']]),
+      },
+    );
+    expect(result.kind).toBe('draft');
+    if (result.kind !== 'draft') return;
+    expect(result.draft).toMatchObject({
+      sageInvoiceNumber: 'TUI-10428',
+      sageCustomerId: 'TUC-1001',
+      customerId: 'cus_mapped',
+      customerName: 'Castle Mazda',
+      collectionMethod: 'charge_automatically',
     });
   });
 

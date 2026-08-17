@@ -10,6 +10,7 @@
  *   itemMap      — Stripe price/product id → Sage PR-xxx
  *   customerMap  — Sage customer id → Stripe cus_*
  *   skipped      — invoice ids an operator asked not to post
+ *   exceptions   — invoice id → charge_failed | unmapped_item
  *
  * An absent config row means "use the secret bag". An empty object is a
  * deliberate wipe.
@@ -24,6 +25,8 @@ import {
   ScanCommand,
 } from '@aws-sdk/lib-dynamodb';
 import type { StripeInvoice } from '@stripe-sage/core';
+
+export type OperatorExceptionKind = 'charge_failed' | 'unmapped_item';
 
 export interface OperatorEventRow {
   readonly windowId: string;
@@ -117,6 +120,42 @@ export class OperatorStore {
           value: { invoiceIds: [...new Set(invoiceIds)] },
           updatedAt: new Date().toISOString(),
         },
+      }),
+    );
+  }
+
+  async getExceptions(): Promise<Readonly<Record<string, OperatorExceptionKind>>> {
+    const raw = await this.getConfig('exceptions');
+    if (raw === undefined || typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      return {};
+    }
+    const out: Record<string, OperatorExceptionKind> = {};
+    for (const [id, kind] of Object.entries(raw as Record<string, unknown>)) {
+      if (id !== '' && (kind === 'charge_failed' || kind === 'unmapped_item')) out[id] = kind;
+    }
+    return out;
+  }
+
+  async setException(invoiceId: string, kind: OperatorExceptionKind): Promise<void> {
+    if (invoiceId === '') return;
+    const current = { ...(await this.getExceptions()) };
+    current[invoiceId] = kind;
+    await this.putExceptions(current);
+  }
+
+  async clearException(invoiceId: string): Promise<void> {
+    if (invoiceId === '') return;
+    const current = { ...(await this.getExceptions()) };
+    if (!(invoiceId in current)) return;
+    delete current[invoiceId];
+    await this.putExceptions(current);
+  }
+
+  private async putExceptions(entries: Readonly<Record<string, OperatorExceptionKind>>): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.configTable,
+        Item: { configKey: 'exceptions', value: entries, updatedAt: new Date().toISOString() },
       }),
     );
   }

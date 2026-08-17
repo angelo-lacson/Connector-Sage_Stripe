@@ -97,6 +97,43 @@ describe('IntacctClient', () => {
     });
   });
 
+  it('surfaces nested Intacct dimension errors instead of truncating GL-0951', async () => {
+    const { impl } = fakeFetch(422, {
+      'ia::result': {
+        'ia::error': {
+          code: 'operationFailed',
+          message: 'POST request on objects/general-ledger/journal-entry object was unsuccessful',
+          errorId: 'REST-7001',
+          additionalInfo: { messageId: 'IA.REQUEST_ON_OBJECT_FAILED' },
+          details: [
+            {
+              errorId: 'GL-0951',
+              code: 'unableToCreateRecordError',
+              message: 'Could not create a journal-entry. Check errors on specified resources for more details.',
+              details: [
+                {
+                  errorId: 'GL-0104',
+                  message: 'Item ID is required for this account',
+                  additionalInfo: {
+                    messageId: 'IA.ITEM_REQUIRED',
+                    placeholders: { ACCOUNT: '11001' },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const client = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+    });
+
+    await expect(client.postJournalEntry(LINES)).rejects.toThrow(/GL-0104.*IA.ITEM_REQUIRED.*Item ID is required/);
+  });
+
   it('lists AR invoices over GET even when dry-run is on', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const impl = ((url: string | URL | Request, init?: RequestInit) => {
@@ -207,5 +244,185 @@ describe('IntacctClient', () => {
 
     await client.getArInvoice('36');
     expect(maxInflight).toBeGreaterThanOrEqual(2);
+  });
+
+  it('patches the AR invoice with the Stripe id and skips the network in dry-run', async () => {
+    const { impl, calls } = fakeFetch(200, { 'ia::result': { key: '36' } });
+    const live = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+    });
+    await live.patchArInvoice('36', { referenceNumber: 'in_1' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://sandbox.example/objects/accounts-receivable/invoice/36');
+    expect(calls[0]?.init.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ referenceNumber: 'in_1' });
+
+    const dry = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      dryRun: true,
+      fetchImpl: impl,
+    });
+    await dry.patchArInvoice('36', { referenceNumber: 'in_1' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('dry-run AR payment builds the payload without posting', async () => {
+    const { impl, calls } = fakeFetch(200, {});
+    const client = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      dryRun: true,
+      fetchImpl: impl,
+    });
+    const result = await client.createArPayment({
+      sageInvoiceKey: '66',
+      customerId: 'cus_x',
+      amountCents: 100,
+      receivedDate: '2026-08-16',
+      cashGlAccount: '10000',
+      paymentMethod: 'creditCard',
+      documentNumber: 'in_1',
+      description: 'Stripe in_1',
+    });
+    expect(result.posted).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('posts an AR payment to /objects/accounts-receivable/payment', async () => {
+    const { impl, calls } = fakeFetch(200, { 'ia::result': { key: 'PAY-9' } });
+    const client = new IntacctClient({
+      baseUrl: 'https://sandbox.example',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+    });
+    const result = await client.createArPayment({
+      sageInvoiceKey: '66',
+      customerId: 'cus_x',
+      amountCents: 100,
+      receivedDate: '2026-08-16',
+      cashGlAccount: '10000',
+      paymentMethod: 'creditCard',
+      documentNumber: 'in_1',
+      description: 'Stripe in_1',
+    });
+    expect(result).toMatchObject({ posted: true, intacctRef: 'PAY-9' });
+    expect(calls[0]?.url).toBe('https://sandbox.example/objects/accounts-receivable/payment');
+    expect(calls[0]?.init.method).toBe('POST');
+  });
+
+  it('posts ARPYMT to the XML gateway when sender credentials are set', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const impl = ((url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return Promise.resolve(
+        new Response(
+          '<response><operation><result><status>success</status><data><ARPYMT><RECORDNO>12</RECORDNO></ARPYMT></data></result></operation></response>',
+          { status: 200, headers: { 'content-type': 'application/xml' } },
+        ),
+      );
+    }) as typeof fetch;
+    const client = new IntacctClient({
+      baseUrl: 'https://api.intacct.com/ia/api/v1',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+      xml: {
+        senderId: 'demo-sender',
+        senderPassword: 'sender-secret',
+        companyId: 'emsofttech-imp',
+        userId: 'stripe_sage_api',
+        userPassword: 'user-secret',
+        gatewayUrl: 'https://api.intacct.com/ia/xml/xmlgw.phtml',
+      },
+    });
+    const result = await client.createArPayment({
+      sageInvoiceKey: '85',
+      customerId: 'cus_x',
+      amountCents: 100,
+      receivedDate: '2026-08-17',
+      cashGlAccount: '10000',
+      paymentMethod: 'creditCard',
+      documentNumber: 'in_1',
+      description: 'Stripe in_1',
+    });
+    expect(result).toMatchObject({ posted: true, intacctRef: '12' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://api.intacct.com/ia/xml/xmlgw.phtml');
+    const body = String(calls[0]?.init.body);
+    expect(body).toContain('<RECEIPTDATE>08/17/2026</RECEIPTDATE>');
+    expect(body).toContain('<UNDEPOSITEDACCOUNTNO>10000</UNDEPOSITEDACCOUNTNO>');
+    expect(body).not.toContain('/objects/accounts-receivable/payment');
+  });
+
+  it('treats HTTP 200 XML function failure as an error', async () => {
+    const impl = (() =>
+      Promise.resolve(
+        new Response(
+          '<response><operation><result><status>failure</status><errormessage><error><errorno>AR-0033</errorno><description2>Enter a valid receipt date</description2></error></errormessage></result></operation></response>',
+          { status: 200 },
+        ),
+      )) as typeof fetch;
+    const client = new IntacctClient({
+      baseUrl: 'https://api.intacct.com/ia/api/v1',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+      xml: {
+        senderId: 'demo-sender',
+        senderPassword: 'sender-secret',
+        companyId: 'co',
+        userId: 'user',
+        userPassword: 'user-secret',
+        gatewayUrl: 'https://api.intacct.com/ia/xml/xmlgw.phtml',
+      },
+    });
+    await expect(
+      client.createArPayment({
+        sageInvoiceKey: '85',
+        customerId: 'cus_x',
+        amountCents: 100,
+        receivedDate: '2026-08-17',
+        cashGlAccount: '10000',
+        paymentMethod: 'creditCard',
+        documentNumber: 'in_1',
+        description: 'Stripe in_1',
+      }),
+    ).rejects.toThrow(/AR-0033/);
+  });
+
+  it('does not treat XML control success plus login failure as a posted payment', async () => {
+    const impl = (() =>
+      Promise.resolve(
+        new Response(
+          '<response><control><status>success</status></control><operation><authentication><status>failure</status></authentication><errormessage><error><errorno>XL03000006</errorno><description2>Login information is incorrect</description2></error></errormessage></operation></response>',
+          { status: 200 },
+        ),
+      )) as typeof fetch;
+    const client = new IntacctClient({
+      baseUrl: 'https://api.intacct.com/ia/api/v1',
+      tokenProvider: new StaticTokenProvider('tok'),
+      fetchImpl: impl,
+      xml: {
+        senderId: 'demo-sender',
+        senderPassword: 'sender-secret',
+        companyId: 'co',
+        userId: 'user',
+        userPassword: 'user-secret',
+        gatewayUrl: 'https://api.intacct.com/ia/xml/xmlgw.phtml',
+      },
+    });
+    await expect(
+      client.createArPayment({
+        sageInvoiceKey: '85',
+        customerId: 'cus_x',
+        amountCents: 100,
+        receivedDate: '2026-08-17',
+        cashGlAccount: '10000',
+        paymentMethod: 'creditCard',
+        documentNumber: 'in_1',
+        description: 'Stripe in_1',
+      }),
+    ).rejects.toThrow(/XL03000006/);
   });
 });

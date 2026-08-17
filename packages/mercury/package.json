@@ -1,0 +1,14 @@
+{
+  "name": "@stripe-sage/mercury",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mercury Banking API: list sandbox/production transactions and map credits to deposits.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@stripe-sage/core": "*"
+  }
+}

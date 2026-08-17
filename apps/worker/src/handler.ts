@@ -3,9 +3,19 @@
  * project's worker, so there is one place to look for anything that touches the
  * ledger.
  *
- * - `invoice` (from SQS): record the invoice, then post its AR journal to Sage
- *   immediately (demo: no weekly wait). Ledger still skips already-posted lines.
- * - `batch` (manual catch-up): assemble a whole window and post remaining lines.
+ * - `invoice` (from SQS): record the invoice, then post its AR journal when
+ *   `JE_TIMING=on_finalized`. `on_paid` and `weekly_batch` record only.
+ * - `stripe-event` (from SQS): persist a PRD Stripe event. `invoice.paid` on a
+ *   Leg B invoice (metadata `sage_invoice_id`) applies cash on Sage AR
+ *   (`10000`) and never posts GL-AR. Other `invoice.paid` posts GL-AR only
+ *   when `JE_TIMING=on_paid`. Failed charges are flagged.
+ *   `reporting.report_run.succeeded` downloads the CSV; activity/balance
+ *   posting is queued from Rules, not silent.
+ * - `batch` (manual catch-up): assemble a whole window and post remaining AR lines.
+ * - `activity` / `balance-control` / `request-reports` / `bank-payout` /
+ *   `mercury-ingest`: activity ME JE, Stripe balance identity, live Mercury
+ *   deposits, and Mercury-matched bank JE (`Dr 10000 / Cr 10022`). Unmatched
+ *   payouts stay pending_match. `mercury-deposit` remains the operator seed.
  * - `sage-to-stripe` (from the Intacct webhook via SQS, or invoked manually):
  *   load a posted Sage AR invoice and create a Stripe invoice to collect payment.
  *
@@ -23,11 +33,27 @@
 
 import {
   invoiceDateOfUtc,
+  NormalizeError,
+  postsArOnInvoiceFinalized,
+  postsArOnInvoicePaid,
+  matchPayoutsToDeposits,
+  runActivityBatch,
   runArBatch,
+  runBalanceControl,
+  runBankPayoutBatch,
+  laterIsoDate,
+  runCashApply,
   runSageToStripe,
   windowById,
   windowFor,
+  BALANCE_SUMMARY_REPORT_TYPE,
+  ITEMIZED_REPORT_TYPE,
+  type ActivityBatchOutcome,
   type ArBatchOutcome,
+  type BalanceControlOutcome,
+  type BankPayoutOutcome,
+  type CashApplyOutcome,
+  type MercuryDeposit,
   type SageArInvoice,
   type SageToStripeOutcome,
   type StripeInvoice,
@@ -43,10 +69,32 @@ import {
   require_,
   type SecretBag,
 } from '@stripe-sage/aws';
-import { asJournalPoster, IntacctClient, StaticTokenProvider, tokenProviderFromConfig } from '@stripe-sage/intacct';
-import { StripeInvoiceClient } from '@stripe-sage/stripe';
+import { AR_PAYMENT_PATH, AR_PAYMENT_SUMMARY_PATH, asJournalPoster, IntacctClient, IntacctHttpError, StaticTokenProvider, tokenProviderFromConfig, xmlGatewayAuthFromMap } from '@stripe-sage/intacct';
+import { StripeHttpError, StripeInvoiceClient, StripeReportingClient } from '@stripe-sage/stripe';
+import { MercuryClient, toMercuryDeposit } from '@stripe-sage/mercury';
 
-import { customerMapFrom, itemMapFrom, normalizeConfigFrom, tenantFrom } from './config.js';
+import {
+  clampReportInterval,
+  completedReportInterval,
+  reportStoreWindow,
+  settlementsForWindow,
+  summaryForWindow,
+  utcInterval,
+  windowFromReportInterval,
+} from './activity-flow.js';
+import {
+  loadPayoutsAndDeposits,
+  MERCURY_DEPOSIT_WINDOW,
+} from './bank-flow.js';
+import {
+  activityExcludedCustomerIdsFrom,
+  collectionMethodMapFrom,
+  customerMapFrom,
+  itemMapFrom,
+  jeTimingFrom,
+  normalizeConfigFrom,
+  tenantFrom,
+} from './config.js';
 
 interface SqsRecord {
   readonly messageId?: string;
@@ -56,12 +104,25 @@ interface LambdaEvent {
   readonly Records?: SqsRecord[];
   readonly mode?: string;
   readonly windowId?: string;
-  /** Leg B: fetch this Intacct AR invoice key. */
   readonly sageInvoiceKey?: string;
-  /** Leg B: skip the Intacct poll and process these invoices (tests / demo). */
   readonly invoices?: readonly SageArInvoice[];
-  /** Leg B: how many recent AR invoices to list when polling. */
   readonly top?: number;
+  /** Observed Stripe event (not an AR post). */
+  readonly eventId?: string;
+  readonly eventType?: string;
+  readonly objectId?: string;
+  readonly object?: Record<string, unknown>;
+  readonly depositId?: string;
+  readonly amountCents?: number;
+  readonly postedDate?: string;
+  readonly counterparty?: string;
+  /** Mercury ingest window (ISO `YYYY-MM-DD`). Omitted → API default (~30 days). */
+  readonly startDate?: string;
+  readonly endDate?: string;
+  /** Direct-invoke GET of an AR object (cash-apply discovery). Not queued. */
+  readonly path?: string;
+  /** Direct-invoke POST body for AR payment discovery. Not queued. */
+  readonly intacctBody?: unknown;
 }
 
 interface InvoiceMessage {
@@ -130,10 +191,255 @@ async function recordInvoice(bag: SecretBag, message: InvoiceMessage): Promise<u
     log.info('invoice_skipped', { invoiceId: message.invoiceId, windowId: message.windowId });
     return { skipped: true, invoiceId: message.invoiceId, windowId: message.windowId };
   }
-  // Post this invoice now. Do not assemble the rest of the window — leftover
-  // Dashboard test events in the same week would otherwise fail the whole JE.
-  // A redelivery is safe: the ledger no-ops already-posted lines.
-  return runBatch(bag, message.windowId, [message.invoice]);
+  // Observed Stripe events share this table but must never enter runArBatch.
+  if (message.windowId.startsWith('stripe:')) {
+    return { recorded: true, posted: false, invoiceId: message.invoiceId, windowId: message.windowId };
+  }
+  if (!postsArOnInvoiceFinalized(jeTimingFrom(bag))) {
+    log.info('invoice_recorded_deferred', {
+      invoiceId: message.invoiceId,
+      windowId: message.windowId,
+      jeTiming: jeTimingFrom(bag),
+    });
+    return { recorded: true, posted: false, deferred: true, invoiceId: message.invoiceId };
+  }
+  return postArInvoice(bag, message.windowId, message.invoice);
+}
+
+async function recordStripeEvent(
+  bag: SecretBag,
+  message: {
+    readonly eventId: string;
+    readonly eventType: string;
+    readonly objectId: string;
+    readonly object: Record<string, unknown>;
+  },
+): Promise<unknown> {
+  const windowId = `stripe:${message.eventType}`;
+  const invoice = {
+    ...message.object,
+    id: message.objectId,
+    stripe_event_type: message.eventType,
+  };
+  const isNew = await eventStore(bag).record({
+    eventId: message.eventId,
+    invoiceId: message.objectId,
+    windowId,
+    invoice: invoice as StripeInvoice,
+  });
+  log.info('stripe_event_recorded', {
+    eventId: message.eventId,
+    eventType: message.eventType,
+    objectId: message.objectId,
+    windowId,
+    isNew,
+  });
+
+  const relatedInvoiceId = invoiceIdFromStripeObject(message.eventType, message.objectId, message.object);
+  const ops = operatorStore(bag);
+
+  if (message.eventType === 'charge.failed' || message.eventType === 'invoice.payment_failed') {
+    if (relatedInvoiceId !== undefined) await ops?.setException(relatedInvoiceId, 'charge_failed');
+    log.info('charge_failed_flagged', {
+      eventType: message.eventType,
+      objectId: message.objectId,
+      invoiceId: relatedInvoiceId,
+    });
+    return { recorded: true, posted: false, windowId, objectId: message.objectId, exception: 'charge_failed' };
+  }
+
+  if (message.eventType === 'invoice.paid') {
+    if (relatedInvoiceId !== undefined) await ops?.clearException(relatedInvoiceId);
+    const sageInvoiceId = sageInvoiceIdFromStripeObject(message.object);
+    if (sageInvoiceId !== undefined) {
+      const cashApply = await runCashApplyMode(bag, message.objectId, sageInvoiceId, message.object);
+      return { recorded: true, posted: false, windowId, objectId: message.objectId, cashApply, isNew };
+    }
+    if (!postsArOnInvoicePaid(jeTimingFrom(bag))) {
+      return { recorded: true, posted: false, windowId, objectId: message.objectId, isNew };
+    }
+    const paidInvoice = asStripeInvoice(message.object, message.objectId);
+    if (paidInvoice === undefined) {
+      log.warn('invoice_paid_missing_invoice_shape', { objectId: message.objectId });
+      return { recorded: true, posted: false, windowId, objectId: message.objectId, isNew };
+    }
+    const arWindowId = windowFor(invoiceDateOfUtc(paidInvoice.created)).id;
+    await eventStore(bag).record({
+      eventId: message.eventId,
+      invoiceId: paidInvoice.id,
+      windowId: arWindowId,
+      invoice: paidInvoice,
+    });
+    const posted = await postArInvoice(bag, arWindowId, paidInvoice);
+    return { recorded: true, windowId, objectId: message.objectId, arWindowId, posted };
+  }
+
+  if (message.eventType === 'reporting.report_run.succeeded') {
+    return attachReportCsv(bag, message, windowId, isNew);
+  }
+
+  return { recorded: true, posted: false, windowId, objectId: message.objectId, isNew };
+}
+
+async function postArInvoice(
+  bag: SecretBag,
+  windowId: string,
+  invoice: StripeInvoice,
+): Promise<unknown> {
+  try {
+    return await runBatch(bag, windowId, [invoice]);
+  } catch (error) {
+    if (error instanceof NormalizeError && error.code === 'NORM_UNMAPPED_ITEM') {
+      await operatorStore(bag)?.setException(invoice.id, 'unmapped_item');
+      log.warn('unmapped_item_flagged', { invoiceId: invoice.id, windowId, message: error.message });
+      return { recorded: true, posted: false, exception: 'unmapped_item', invoiceId: invoice.id };
+    }
+    throw error;
+  }
+}
+
+function invoiceIdFromStripeObject(
+  eventType: string,
+  objectId: string,
+  object: Record<string, unknown>,
+): string | undefined {
+  if (eventType === 'invoice.paid' || eventType === 'invoice.payment_failed') {
+    return objectId.startsWith('in_') ? objectId : undefined;
+  }
+  const raw = object['invoice'];
+  if (typeof raw === 'string' && raw.startsWith('in_')) return raw;
+  if (typeof raw === 'object' && raw !== null) {
+    const id = (raw as Record<string, unknown>)['id'];
+    if (typeof id === 'string' && id.startsWith('in_')) return id;
+  }
+  return undefined;
+}
+
+function asStripeInvoice(object: Record<string, unknown>, fallbackId: string): StripeInvoice | undefined {
+  const id = typeof object['id'] === 'string' && object['id'] !== '' ? object['id'] : fallbackId;
+  if (!id.startsWith('in_')) return undefined;
+  if (typeof object['customer'] !== 'string' || object['customer'] === '') return undefined;
+  if (typeof object['created'] !== 'number') return undefined;
+  const lines = object['lines'];
+  if (typeof lines !== 'object' || lines === null) return undefined;
+  return { ...object, id } as StripeInvoice;
+}
+
+function sageInvoiceIdFromStripeObject(object: Record<string, unknown>): string | undefined {
+  const meta = object['metadata'];
+  if (typeof meta !== 'object' || meta === null) return undefined;
+  const id = (meta as Record<string, unknown>)['sage_invoice_id'];
+  return typeof id === 'string' && id.trim() !== '' ? id.trim() : undefined;
+}
+
+function cashApplyCustomerId(object: Record<string, unknown>): string {
+  const meta = object['metadata'];
+  if (typeof meta === 'object' && meta !== null) {
+    const intacct = (meta as Record<string, unknown>)['intacct_customer_id'];
+    if (typeof intacct === 'string' && intacct.trim() !== '') return intacct.trim();
+  }
+  const customer = object['customer'];
+  return typeof customer === 'string' ? customer : '';
+}
+
+function amountPaidCents(object: Record<string, unknown>): number {
+  const paid = object['amount_paid'];
+  return typeof paid === 'number' && Number.isInteger(paid) && paid > 0 ? paid : 0;
+}
+
+function paidOnDate(object: Record<string, unknown>): string {
+  const transitions = object['status_transitions'];
+  if (typeof transitions === 'object' && transitions !== null) {
+    const paidAt = (transitions as Record<string, unknown>)['paid_at'];
+    if (typeof paidAt === 'number') return invoiceDateOfUtc(paidAt);
+  }
+  const created = object['created'];
+  if (typeof created === 'number') return invoiceDateOfUtc(created);
+  return invoiceDateOfUtc(Math.floor(Date.now() / 1000));
+}
+
+async function runCashApplyMode(
+  bag: SecretBag,
+  stripeInvoiceId: string,
+  sageInvoiceId: string,
+  object: Record<string, unknown>,
+): Promise<CashApplyOutcome> {
+  const dryRun = isDryRun(bag);
+  const client = intacctClient(bag, dryRun);
+  const paymentMethod =
+    (pick(bag, 'TENANT_AR_PAYMENT_METHOD', 'creditCard') ?? 'creditCard').trim() || 'creditCard';
+  let receivedDate = paidOnDate(object);
+  if (!dryRun) {
+    try {
+      const sage = await client.getArInvoice(sageInvoiceId);
+      receivedDate = laterIsoDate(receivedDate, sage.invoiceDate);
+    } catch (error) {
+      log.warn('cash_apply_sage_date_unreadable', {
+        sageInvoiceId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const outcome = await runCashApply(
+    {
+      stripeInvoiceId,
+      sageInvoiceId,
+      customerId: cashApplyCustomerId(object),
+      amountCents: amountPaidCents(object),
+      receivedDate,
+      cashGlAccount: tenantFrom(bag).bankAccount?.trim() ?? '',
+      paymentMethod,
+    },
+    {
+      ledger: postingLedger(bag),
+      poster: {
+        async apply(request) {
+          const result = await client.createArPayment({
+            sageInvoiceKey: request.sageInvoiceId,
+            customerId: request.customerId,
+            amountCents: request.amountCents,
+            receivedDate: request.receivedDate,
+            cashGlAccount: request.cashGlAccount,
+            paymentMethod: request.paymentMethod,
+            documentNumber: request.stripeInvoiceId,
+            description: `Stripe ${request.stripeInvoiceId}`,
+          });
+          return result.posted
+            ? { posted: true, ...(result.intacctRef !== undefined ? { intacctRef: result.intacctRef } : {}) }
+            : { posted: false, payload: result.payload };
+        },
+      },
+    },
+  );
+  log.info('cash_apply_completed', { dryRun, ...outcome });
+  return outcome;
+}
+
+async function intacctGet(bag: SecretBag, path: string): Promise<unknown> {
+  const allowed =
+    path.startsWith('/objects/accounts-receivable/') ||
+    path.startsWith('/objects/cash-management/') ||
+    path.startsWith('/objects/general-ledger/');
+  if (!allowed) {
+    throw new Error('intacct-get is restricted to AR, cash-management, and GL account objects');
+  }
+  return intacctClient(bag, false).getJson(path);
+}
+
+async function intacctPost(bag: SecretBag, path: string | undefined, body: unknown): Promise<unknown> {
+  const allowed = new Set([
+    AR_PAYMENT_PATH,
+    AR_PAYMENT_SUMMARY_PATH,
+    '/objects/accounts-receivable/payment-detail',
+    '/services/core/query',
+  ]);
+  if (path === undefined || !allowed.has(path)) {
+    throw new Error('intacct-post is restricted to AR payment objects and core query');
+  }
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('intacct-post requires intacctBody');
+  }
+  return intacctClient(bag, false).postJson(path, body);
 }
 
 async function runBatch(
@@ -172,6 +478,327 @@ async function runBatch(
   return outcome;
 }
 
+async function runActivityMode(bag: SecretBag, windowId: string): Promise<ActivityBatchOutcome> {
+  const window = windowById(windowId);
+  const dryRun = isDryRun(bag);
+  const { settlements, source } = await settlementsForWindow(
+    eventStore(bag),
+    window,
+    reportingClient(bag),
+    activityExcludedCustomerIdsFrom(bag),
+  );
+  if (settlements.length === 0) {
+    log.warn('activity_empty', { windowId, source });
+    return {
+      windowId,
+      source,
+      posted: false,
+      journalLineCount: 0,
+      claimedSettlements: 0,
+      alreadyPostedSettlements: 0,
+      alreadyPendingSettlements: 0,
+      skippedMixedSettlements: 0,
+    };
+  }
+  log.info('activity_posting', {
+    windowId,
+    source,
+    dryRun,
+    settlementCount: settlements.length,
+    customers: [...new Set(settlements.map((row) => row.customerId || '(none)'))],
+    balanceTransactionIds: settlements.map((row) => row.balanceTransactionId),
+  });
+  const outcome = await runActivityBatch(settlements, window, source, {
+    tenant: tenantFrom(bag),
+    ledger: postingLedger(bag),
+    poster: asJournalPoster(intacctClient(bag, dryRun)),
+  });
+  log.info('activity_completed', { dryRun, ...outcome });
+  return outcome;
+}
+
+async function runBalanceControlMode(bag: SecretBag, windowId: string): Promise<BalanceControlOutcome | { posted: false; reason: 'no-summary-report'; windowId: string }> {
+  const window = windowById(windowId);
+  const summary = await summaryForWindow(eventStore(bag), window);
+  if (summary === undefined) {
+    log.warn('balance_control_no_summary', { windowId });
+    return { posted: false, reason: 'no-summary-report', windowId };
+  }
+  const dryRun = isDryRun(bag);
+  const thresholdRaw = pick(bag, 'BALANCE_CONTROL_THRESHOLD_CENTS', '1') ?? '1';
+  const thresholdCents = Number(thresholdRaw);
+  const outcome = await runBalanceControl(summary, window, {
+    tenant: tenantFrom(bag),
+    ledger: postingLedger(bag),
+    poster: asJournalPoster(intacctClient(bag, dryRun)),
+    ...(Number.isFinite(thresholdCents) ? { thresholdCents } : {}),
+  });
+  await eventStore(bag).record({
+    eventId: `balance-control:${windowId}`,
+    invoiceId: 'result',
+    windowId: `balance-control:${windowId}`,
+    invoice: {
+      id: 'result',
+      customer: '',
+      created: 0,
+      currency: 'usd',
+      lines: { data: [] },
+      stripe_event_type: 'balance-control',
+      ...outcome,
+    } as unknown as StripeInvoice,
+  });
+  log.info('balance_control_completed', { dryRun, ...outcome });
+  return outcome;
+}
+
+async function runBankPayoutMode(bag: SecretBag, windowId: string): Promise<BankPayoutOutcome> {
+  const window = windowById(windowId);
+  const dryRun = isDryRun(bag);
+  const { payouts, deposits } = await loadPayoutsAndDeposits(eventStore(bag), window);
+  const needle = (pick(bag, 'MERCURY_COUNTERPARTY_PATTERN', 'STRIPE') ?? 'STRIPE').trim();
+  const match = matchPayoutsToDeposits(payouts, deposits, { counterpartyNeedle: needle });
+  await eventStore(bag).record({
+    eventId: `payout-match:${windowId}`,
+    invoiceId: 'result',
+    windowId: `payout-match:${windowId}`,
+    invoice: {
+      id: 'result',
+      customer: '',
+      created: 0,
+      currency: 'usd',
+      lines: { data: [] },
+      stripe_event_type: 'payout-match',
+      matched: match.matched.map((row) => ({
+        payoutId: row.payout.payoutId,
+        depositId: row.deposit.depositId,
+        amountCents: row.payout.amountCents,
+      })),
+      pendingMatch: match.pendingMatch.map((row) => row.payoutId),
+    } as unknown as StripeInvoice,
+  });
+  const outcome = await runBankPayoutBatch(match.matched, match.pendingMatch.length, window, {
+    tenant: tenantFrom(bag),
+    ledger: postingLedger(bag),
+    poster: asJournalPoster(intacctClient(bag, dryRun)),
+  });
+  log.info('bank_payout_completed', { dryRun, ...outcome });
+  return outcome;
+}
+
+async function recordMercuryDeposit(bag: SecretBag, event: LambdaEvent): Promise<unknown> {
+  const depositId = event.depositId?.trim() ?? '';
+  const amountCents = event.amountCents;
+  const postedDate = event.postedDate?.trim() ?? '';
+  const counterparty = event.counterparty?.trim() ?? 'STRIPE';
+  if (depositId === '' || postedDate === '' || typeof amountCents !== 'number' || amountCents <= 0) {
+    throw new Error('mercury-deposit requires depositId, amountCents, and postedDate');
+  }
+  await storeMercuryDeposit(bag, { depositId, amountCents, postedDate, counterparty });
+  return { recorded: true, depositId, amountCents, postedDate, counterparty };
+}
+
+async function storeMercuryDeposit(bag: SecretBag, deposit: MercuryDeposit): Promise<void> {
+  await eventStore(bag).record({
+    eventId: `mercury:${deposit.depositId}`,
+    invoiceId: deposit.depositId,
+    windowId: MERCURY_DEPOSIT_WINDOW,
+    invoice: {
+      id: deposit.depositId,
+      customer: '',
+      created: 0,
+      currency: 'usd',
+      lines: { data: [] },
+      stripe_event_type: 'mercury.deposit',
+      amountCents: deposit.amountCents,
+      postedDate: deposit.postedDate,
+      counterparty: deposit.counterparty,
+    } as unknown as StripeInvoice,
+  });
+  log.info('mercury_deposit_recorded', {
+    depositId: deposit.depositId,
+    amountCents: deposit.amountCents,
+    postedDate: deposit.postedDate,
+    counterparty: deposit.counterparty,
+  });
+}
+
+async function ingestMercuryDeposits(bag: SecretBag, event: LambdaEvent): Promise<unknown> {
+  const token = require_(bag, 'MERCURY_API_TOKEN');
+  const accountId = require_(bag, 'MERCURY_ACCOUNT_ID');
+  const baseUrl =
+    (pick(bag, 'MERCURY_API_BASE_URL', 'https://api-sandbox.mercury.com/api/v1') ??
+      'https://api-sandbox.mercury.com/api/v1').replace(/\/$/, '');
+  const client = new MercuryClient({ baseUrl, token });
+  const startDate = event.startDate?.trim() || undefined;
+  const endDate = event.endDate?.trim() || undefined;
+  const rows = await client.listTransactions({
+    accountId,
+    ...(startDate !== undefined ? { start: startDate } : {}),
+    ...(endDate !== undefined ? { end: endDate } : {}),
+  });
+  const deposits = rows.map(toMercuryDeposit).filter((row): row is MercuryDeposit => row !== undefined);
+  for (const deposit of deposits) await storeMercuryDeposit(bag, deposit);
+  log.info('mercury_ingest_completed', {
+    accountId,
+    fetched: rows.length,
+    credits: deposits.length,
+    startDate,
+    endDate,
+  });
+  return {
+    recorded: true,
+    accountId,
+    fetched: rows.length,
+    credits: deposits.length,
+    deposits: deposits.map((row) => ({
+      depositId: row.depositId,
+      amountCents: row.amountCents,
+      postedDate: row.postedDate,
+      counterparty: row.counterparty,
+    })),
+  };
+}
+
+async function requestReports(bag: SecretBag, windowId: string): Promise<unknown> {
+  const client = reportingClient(bag);
+  if (client === undefined) {
+    throw new Error('STRIPE_SECRET_KEY is required to request Stripe reports');
+  }
+  const window = windowById(windowId);
+  const full = utcInterval(window);
+  const interval = completedReportInterval(full);
+  if (interval === undefined) {
+    log.warn('reports_window_not_complete', { windowId, full });
+    return { requested: false, reason: 'window-not-complete', windowId, interval: full };
+  }
+  const [itemized, summary] = await Promise.all([
+    createReportRunClamped(client, {
+      reportType: ITEMIZED_REPORT_TYPE,
+      intervalStart: interval.start,
+      intervalEnd: interval.end,
+    }),
+    createReportRunClamped(client, {
+      reportType: BALANCE_SUMMARY_REPORT_TYPE,
+      intervalStart: interval.start,
+      intervalEnd: interval.end,
+    }),
+  ]);
+  log.info('reports_requested', {
+    windowId,
+    itemized: itemized.id,
+    summary: summary.id,
+    interval,
+  });
+  return {
+    requested: true,
+    windowId,
+    interval,
+    itemized: { id: itemized.id, status: itemized.status },
+    summary: { id: summary.id, status: summary.status },
+  };
+}
+
+async function createReportRunClamped(
+  client: StripeReportingClient,
+  args: { readonly reportType: string; readonly intervalStart: number; readonly intervalEnd: number },
+) {
+  try {
+    return await client.createReportRun(args);
+  } catch (error) {
+    if (!(error instanceof StripeHttpError) || error.status !== 400) throw error;
+    const clamped = clampReportInterval(
+      { start: args.intervalStart, end: args.intervalEnd },
+      error.body,
+    );
+    if (clamped === undefined) throw error;
+    log.warn('report_interval_clamped', {
+      reportType: args.reportType,
+      requestedStart: args.intervalStart,
+      clampedStart: clamped.start,
+      intervalEnd: args.intervalEnd,
+    });
+    return client.createReportRun({
+      reportType: args.reportType,
+      intervalStart: clamped.start,
+      intervalEnd: clamped.end,
+    });
+  }
+}
+
+async function attachReportCsv(
+  bag: SecretBag,
+  message: {
+    readonly eventId: string;
+    readonly eventType: string;
+    readonly objectId: string;
+    readonly object: Record<string, unknown>;
+  },
+  stripeWindowId: string,
+  isNew: boolean,
+): Promise<unknown> {
+  const reportType = typeof message.object['report_type'] === 'string' ? message.object['report_type'] : '';
+  const parameters = message.object['parameters'];
+  const intervalStart =
+    typeof parameters === 'object' && parameters !== null && typeof (parameters as { interval_start?: unknown }).interval_start === 'number'
+      ? (parameters as { interval_start: number }).interval_start
+      : undefined;
+  const result = message.object['result'];
+  const url =
+    typeof result === 'object' && result !== null && typeof (result as { url?: unknown }).url === 'string'
+      ? (result as { url: string }).url
+      : '';
+
+  let csv = '';
+  const client = reportingClient(bag);
+  if (url !== '' && client !== undefined) {
+    csv = await client.downloadResult(url);
+  }
+
+  let reportWindowId: string | undefined;
+  if (intervalStart !== undefined && reportType !== '') {
+    const window = windowFromReportInterval(intervalStart);
+    reportWindowId = window.id;
+    await eventStore(bag).record({
+      eventId: message.eventId,
+      invoiceId: reportType,
+      windowId: reportStoreWindow(window.id),
+      invoice: {
+        id: message.objectId,
+        customer: '',
+        created: intervalStart,
+        currency: 'usd',
+        lines: { data: [] },
+        stripe_event_type: 'reporting.report_run.succeeded',
+        report_type: reportType,
+        csv,
+      } as unknown as StripeInvoice,
+    });
+  }
+
+  log.info('report_csv_stored', {
+    objectId: message.objectId,
+    reportType,
+    reportWindowId,
+    csvBytes: csv.length,
+  });
+  return {
+    recorded: true,
+    posted: false,
+    windowId: stripeWindowId,
+    objectId: message.objectId,
+    reportType,
+    reportWindowId,
+    csvStored: csv.length > 0,
+    isNew,
+  };
+}
+
+function reportingClient(bag: SecretBag): StripeReportingClient | undefined {
+  const key = pick(bag, 'STRIPE_SECRET_KEY');
+  if (key === undefined || key === '') return undefined;
+  return new StripeReportingClient({ secretKey: key });
+}
+
 /** Reused across warm invocations so Intacct OAuth is not re-fetched every Sage invoice. */
 let liveIntacct: { readonly fingerprint: string; readonly client: IntacctClient } | undefined;
 
@@ -196,6 +823,10 @@ function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
     pick(bag, 'INTACCT_CLIENT_ID', '') ?? '',
     pick(bag, 'INTACCT_USERNAME', '') ?? '',
     pick(bag, 'INTACCT_ACCESS_TOKEN', '') ?? '',
+    pick(bag, 'INTACCT_SENDER_ID', '') ?? '',
+    pick(bag, 'INTACCT_SENDER_PASSWORD', '') ?? '',
+    pick(bag, 'INTACCT_USER_PASSWORD', '') ?? '',
+    pick(bag, 'INTACCT_COMPANY_ID', '') ?? '',
   ].join('\0');
   if (liveIntacct?.fingerprint === fingerprint) return liveIntacct.client;
 
@@ -216,6 +847,7 @@ function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
     payload: {
       serviceProviderField: pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD'),
     },
+    xml: xmlGatewayAuthFromMap(bag, baseUrl),
   });
   liveIntacct = { fingerprint, client };
   return client;
@@ -236,11 +868,15 @@ async function runSageToStripeMode(bag: SecretBag, event: LambdaEvent): Promise<
     loadSageInvoices(bag, event),
     resolvedCustomerMap(bag),
   ]);
+  const stripeField = (pick(bag, 'INTACCT_STRIPE_INVOICE_FIELD', 'referenceNumber') ?? 'referenceNumber').trim()
+    || 'referenceNumber';
+  const intacct = intacctClient(bag, dryRun);
 
   const outcome = await runSageToStripe(invoices, {
     normalize: {
       customerMap,
       locationId: tenantFrom(bag).locationId,
+      collectionMethods: collectionMethodMapFrom(bag),
     },
     ledger: postingLedger(bag),
     poster: new StripeInvoiceClient({
@@ -249,6 +885,11 @@ async function runSageToStripeMode(bag: SecretBag, event: LambdaEvent): Promise<
       daysUntilDue: Number.isFinite(daysUntilDue) && daysUntilDue > 0 ? daysUntilDue : 30,
       send,
     }),
+    writeBack: {
+      recordStripeInvoiceId(sageInvoiceId, stripeInvoiceId) {
+        return intacct.patchArInvoice(sageInvoiceId, { [stripeField]: stripeInvoiceId });
+      },
+    },
   });
 
   log.info('sage_to_stripe_completed', { dryRun, ...outcome, results: outcome.results });
@@ -273,11 +914,45 @@ async function dispatch(bag: SecretBag, payload: LambdaEvent): Promise<unknown> 
   if (mode === 'invoice') {
     return recordInvoice(bag, payload as unknown as InvoiceMessage);
   }
+  if (mode === 'stripe-event') {
+    const eventId = payload.eventId ?? '';
+    const eventType = payload.eventType ?? '';
+    const objectId = payload.objectId ?? '';
+    const object = payload.object ?? {};
+    if (eventId === '' || eventType === '' || objectId === '') {
+      throw new Error('stripe-event requires eventId, eventType, and objectId');
+    }
+    return recordStripeEvent(bag, { eventId, eventType, objectId, object });
+  }
   if (mode === 'batch') {
     return runBatch(bag, targetWindowId(payload));
   }
+  if (mode === 'activity') {
+    return runActivityMode(bag, targetWindowId(payload));
+  }
+  if (mode === 'balance-control') {
+    return runBalanceControlMode(bag, targetWindowId(payload));
+  }
+  if (mode === 'request-reports') {
+    return requestReports(bag, targetWindowId(payload));
+  }
+  if (mode === 'bank-payout') {
+    return runBankPayoutMode(bag, targetWindowId(payload));
+  }
+  if (mode === 'mercury-deposit') {
+    return recordMercuryDeposit(bag, payload);
+  }
+  if (mode === 'mercury-ingest') {
+    return ingestMercuryDeposits(bag, payload);
+  }
   if (mode === 'sage-to-stripe') {
     return runSageToStripeMode(bag, payload);
+  }
+  if (mode === 'intacct-get') {
+    return intacctGet(bag, payload.path ?? '/objects/accounts-receivable/payment?$top=1');
+  }
+  if (mode === 'intacct-post') {
+    return intacctPost(bag, payload.path, payload.intacctBody);
   }
   throw new Error(`Unsupported mode: ${mode}`);
 }
@@ -302,6 +977,7 @@ export async function handler(event: LambdaEvent): Promise<unknown> {
         log.error('sqs_message_failed', {
           messageId,
           error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof IntacctHttpError ? { intacctStatus: error.status, intacctBody: error.body } : {}),
         });
         if (messageId !== '') batchItemFailures.push({ itemIdentifier: messageId });
       }

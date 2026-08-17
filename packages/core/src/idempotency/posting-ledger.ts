@@ -37,7 +37,13 @@
  */
 
 /** Grows as the activity/payout entries and reverse flow come into scope. */
-export type JeTemplate = 'GL-AR' | 'SAGE-STRIPE';
+export type JeTemplate =
+  | 'GL-AR'
+  | 'SAGE-STRIPE'
+  | 'SAGE-CASH'
+  | 'GL-ACTIVITY'
+  | 'GL-BALANCE'
+  | 'GL-BANK';
 
 export type LedgerState = 'pending' | 'posted';
 

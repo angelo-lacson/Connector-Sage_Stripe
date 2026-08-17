@@ -56,6 +56,15 @@ describe('parseArInvoice', () => {
     expect(list[0]?.id).toBe('36');
   });
 
+  it('reads the customer display name when Intacct nested it', () => {
+    const parsed = parseArInvoiceRow({
+      ...REST_INVOICE,
+      customer: { id: 'TUC-1001', name: 'Castle Mazda' },
+    });
+    expect(parsed.customerId).toBe('TUC-1001');
+    expect(parsed.customerName).toBe('Castle Mazda');
+  });
+
   it('falls back to header total when lines are missing', () => {
     const parsed = parseArInvoiceRow({
       key: '9',

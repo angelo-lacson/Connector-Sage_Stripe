@@ -13,6 +13,19 @@
 import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
 import type { JournalLine, SageArInvoice } from '@stripe-sage/core';
 import { arInvoiceLineListPath, arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceLines, parseArInvoiceList, withParsedLines, type ArInvoiceListQuery } from './ar-invoice.js';
+import {
+  AR_PAYMENT_PATH,
+  arPaymentHintOf,
+  toArPaymentPayload,
+  type ArPaymentInput,
+  type IntacctArPaymentPayload,
+} from './ar-payment.js';
+import {
+  parseXmlArPaymentResponse,
+  toXmlArPaymentFunction,
+  wrapXmlRequest,
+  type XmlGatewayAuth,
+} from './xml-ar-payment.js';
 
 /** Auth port. Prefer `ClientCredentialsTokenProvider` for live tenants. */
 export interface AccessTokenProvider {
@@ -40,6 +53,11 @@ export interface IntacctClientConfig {
    */
   readonly payload?: PayloadOptions;
   readonly fetchImpl?: typeof fetch;
+  /**
+   * XML Web Services (ARPYMT). REST v1 payments have no RECEIPTDATE (AR-0033).
+   * When set, `createArPayment` posts XML instead of REST.
+   */
+  readonly xml?: XmlGatewayAuth;
 }
 
 export type PostJournalEntryResult =
@@ -52,14 +70,76 @@ export type PostJournalEntryResult =
       readonly response: unknown;
     };
 
+export type PostArPaymentResult =
+  | { readonly posted: false; readonly payload: IntacctArPaymentPayload }
+  | {
+      readonly posted: true;
+      readonly payload: IntacctArPaymentPayload;
+      readonly intacctRef: string | undefined;
+      readonly response: unknown;
+    };
+
 export class IntacctHttpError extends Error {
   override readonly name = 'IntacctHttpError';
   constructor(
     readonly status: number,
     readonly body: string,
+    readonly payloadHint: string = '',
   ) {
-    super(`Intacct responded ${String(status)}: ${body.slice(0, 500)}`);
+    const hint = payloadHint === '' ? '' : ` | ${payloadHint}`;
+    super(`Intacct responded ${String(status)}: ${summarizeIntacctBody(body)}${hint}`);
   }
+}
+
+/** Pull nested `errorId` / `message` / `messageId` out of an Intacct REST body. */
+export function summarizeIntacctBody(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as unknown;
+    const bits: string[] = [];
+    collectIntacctErrors(parsed, bits);
+    if (bits.length > 0) return bits.join(' | ').slice(0, 2500);
+  } catch {
+    // keep the raw body
+  }
+  return body.slice(0, 2500);
+}
+
+function collectIntacctErrors(node: unknown, out: string[]): void {
+  if (Array.isArray(node)) {
+    for (const item of node) collectIntacctErrors(item, out);
+    return;
+  }
+  if (typeof node !== 'object' || node === null) return;
+  const rec = node as Record<string, unknown>;
+  const errorId = rec['errorId'];
+  const message = rec['message'];
+  const info = rec['additionalInfo'];
+  const infoRec = typeof info === 'object' && info !== null ? (info as Record<string, unknown>) : undefined;
+  const messageId = infoRec?.['messageId'];
+  const placeholders = infoRec?.['placeholders'];
+  if (typeof errorId === 'string' || typeof message === 'string') {
+    const line = [
+      typeof errorId === 'string' ? errorId : '',
+      typeof messageId === 'string' ? messageId : '',
+      typeof message === 'string' ? message : '',
+      placeholders !== undefined ? JSON.stringify(placeholders) : '',
+    ]
+      .filter((part) => part !== '')
+      .join(' ');
+    if (line !== '' && !out.includes(line)) out.push(line);
+  }
+  for (const value of Object.values(rec)) collectIntacctErrors(value, out);
+}
+
+export function payloadHintOf(payload: IntacctJournalEntryPayload): string {
+  const accounts = unique(payload.lines.map((line) => line.glAccount.id));
+  const customers = unique(payload.lines.map((line) => line.dimensions.customer?.id ?? '(none)'));
+  const items = unique(payload.lines.map((line) => line.dimensions.item?.id ?? '(none)'));
+  return `lines=${String(payload.lines.length)} accounts=${accounts.join(',')} customers=${customers.join(',')} items=${items.join(',')}`;
+}
+
+function unique(values: readonly string[]): string[] {
+  return [...new Set(values)];
 }
 
 const JOURNAL_ENTRY_PATH = '/objects/general-ledger/journal-entry';
@@ -85,10 +165,68 @@ export class IntacctClient {
     });
 
     const text = await response.text();
-    if (!response.ok) throw new IntacctHttpError(response.status, text);
+    if (!response.ok) throw new IntacctHttpError(response.status, text, payloadHintOf(payload));
 
     const body: unknown = text === '' ? undefined : JSON.parse(text);
     return { posted: true, payload, intacctRef: extractRef(body), response: body };
+  }
+
+  /**
+   * Apply cash to one AR invoice. Dry-run returns the payload and does not POST.
+   * Intacct posts the GL (A1) — we do not also write GL-AR for this invoice.
+   */
+  async createArPayment(input: ArPaymentInput): Promise<PostArPaymentResult> {
+    const payload = toArPaymentPayload(input);
+    if (this.config.dryRun === true) {
+      return { posted: false, payload };
+    }
+
+    const xmlAuth = this.config.xml;
+    if (xmlAuth !== undefined) {
+      return this.createArPaymentXml(input, payload, xmlAuth);
+    }
+
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const token = await this.config.tokenProvider.accessToken();
+    const response = await doFetch(`${this.config.baseUrl}${AR_PAYMENT_PATH}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const text = await response.text();
+    if (!response.ok) throw new IntacctHttpError(response.status, text, arPaymentHintOf(payload));
+
+    const body: unknown = text === '' ? undefined : JSON.parse(text);
+    return { posted: true, payload, intacctRef: extractRef(body), response: body };
+  }
+
+  private async createArPaymentXml(
+    input: ArPaymentInput,
+    payload: IntacctArPaymentPayload,
+    xmlAuth: XmlGatewayAuth,
+  ): Promise<PostArPaymentResult> {
+    const controlId = `cash-${input.documentNumber}`.slice(0, 64);
+    const envelope = wrapXmlRequest(xmlAuth, toXmlArPaymentFunction(input, controlId), controlId);
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const response = await doFetch(xmlAuth.gatewayUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/xml' },
+      body: envelope,
+    });
+    const text = await response.text();
+    const parsed = parseXmlArPaymentResponse(text);
+    if (!response.ok || !parsed.ok) {
+      throw new IntacctHttpError(
+        response.ok ? 422 : response.status,
+        parsed.error ?? text,
+        arPaymentHintOf(payload),
+      );
+    }
+    return { posted: true, payload, intacctRef: parsed.recordNo, response: text };
   }
 
   /**
@@ -105,6 +243,23 @@ export class IntacctClient {
         authorization: `Bearer ${token}`,
         accept: 'application/json',
       },
+    });
+    const text = await response.text();
+    if (!response.ok) throw new IntacctHttpError(response.status, text);
+    return text === '' ? undefined : JSON.parse(text);
+  }
+
+  async postJson(path: string, payload: unknown): Promise<unknown> {
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const token = await this.config.tokenProvider.accessToken();
+    const response = await doFetch(`${this.config.baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
     });
     const text = await response.text();
     if (!response.ok) throw new IntacctHttpError(response.status, text);
@@ -130,6 +285,32 @@ export class IntacctClient {
     const invoice = parseArInvoice(headerBody);
     if (invoice.lines.length > 0 || linesBody === undefined) return invoice;
     return withParsedLines(invoice, parseArInvoiceLines(linesBody));
+  }
+
+  /**
+   * Echo the Stripe invoice id onto a Sage AR invoice. Default field is
+   * `referenceNumber` (visible on the invoice). Posted invoices may reject
+   * the patch; the worker records that as write-back failed, not a Stripe retry.
+   */
+  async patchArInvoice(key: string, fields: Record<string, string>): Promise<void> {
+    if (this.config.dryRun === true) return;
+    await this.patchJson(arInvoicePath(key), fields);
+  }
+
+  private async patchJson(path: string, fields: Record<string, string>): Promise<void> {
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const token = await this.config.tokenProvider.accessToken();
+    const response = await doFetch(`${this.config.baseUrl}${path}`, {
+      method: 'PATCH',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify(fields),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new IntacctHttpError(response.status, text);
   }
 
   /**

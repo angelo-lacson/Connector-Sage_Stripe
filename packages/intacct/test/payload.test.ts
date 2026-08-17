@@ -110,6 +110,26 @@ describe('toJournalEntryPayload', () => {
     expect(amounts).toEqual(['866.67', '133.33', '1000.00']);
   });
 
+  it('omits empty item and customer dimensions (activity lines have no item)', () => {
+    const lines = buildArInvoiceJournal(
+      [
+        {
+          stripeInvoiceId: 'in_a',
+          stripeLineId: 'il_1',
+          customerId: 'cus_x',
+          customerName: 'X',
+          itemCode: 'PR-007',
+          invoiceDate: '2025-12-29',
+          grossCents: 100,
+          discountCents: 0,
+        },
+      ],
+      CTX,
+    ).map((line) => ({ ...line, itemCode: '', customerId: '' }));
+    const payload = toJournalEntryPayload(lines);
+    expect(payload.lines[0]?.dimensions).toEqual({ location: { id: '200' } });
+  });
+
   it('rejects an empty batch and mixed-batch lines', () => {
     expect(() => toJournalEntryPayload([])).toThrow(PayloadError);
 

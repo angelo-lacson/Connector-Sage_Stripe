@@ -13,16 +13,13 @@
  * The clock is injected (`nowEpochSeconds`), consistent with the rest of the
  * codebase: no ambient time, so replay-tolerance edges are unit-testable.
  *
- * Event choice: the AR trigger is `invoice.finalized` — the moment an invoice
- * becomes immutable and issued. Note the deliberate asymmetry with Q1: the
- * *trigger* is finalization, but the *invoice date* written to the JE is
- * `invoice.created` (finance's answer, 30 Jul). The two usually coincide for
- * auto-advancing invoices but are distinct fields.
+ * Event choice: `invoice.finalized` still posts the AR journal. The other PRD
+ * types (`invoice.paid`, charges, payouts, customers, reporting) are recorded
+ * for the dashboard and later builders — they must not be `ignored`, or Stripe
+ * 200s and the event never lands in Dynamo.
  *
- * Which events the endpoint actually subscribes to is Stripe-dashboard
- * configuration on the AutoHub account — blocked on AutoHub access; until
- * then everything but `invoice.finalized` is classified `ignored`, kept (not
- * dropped) in the handler so the activity/payout phases can widen the set.
+ * Note the deliberate asymmetry with Q1: the *trigger* is finalization, but the
+ * *invoice date* written to the JE is `invoice.created` (finance's answer, 30 Jul).
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -102,12 +99,36 @@ function parseSignatureHeader(header: string): { timestamp: number; signatures: 
   return { timestamp, signatures };
 }
 
+/** PRD §8.1.1 / §8.1.6 — persist these; do not post a JE from them yet. */
+export const RECORDED_STRIPE_EVENT_TYPES = [
+  'invoice.paid',
+  'charge.succeeded',
+  'charge.refunded',
+  'charge.failed',
+  'invoice.payment_failed',
+  'payout.paid',
+  'customer.created',
+  'customer.updated',
+  'reporting.report_run.succeeded',
+] as const;
+
+export type RecordedStripeEventType = (typeof RECORDED_STRIPE_EVENT_TYPES)[number];
+
+const RECORDED = new Set<string>(RECORDED_STRIPE_EVENT_TYPES);
+
 export type StripeEventDecision =
   | {
       readonly kind: 'ar-invoice';
       readonly eventId: string;
       readonly eventType: 'invoice.finalized';
       readonly invoice: StripeInvoice;
+    }
+  | {
+      readonly kind: 'record';
+      readonly eventId: string;
+      readonly eventType: RecordedStripeEventType;
+      readonly objectId: string;
+      readonly object: Record<string, unknown>;
     }
   | { readonly kind: 'ignored'; readonly eventId: string; readonly eventType: string };
 
@@ -132,18 +153,34 @@ export function classifyStripeEvent(rawBody: string): StripeEventDecision {
     throw new WebhookError('WEBHOOK_BAD_EVENT', 'event lacks string id/type');
   }
 
-  if (event.type !== 'invoice.finalized') {
-    return { kind: 'ignored', eventId: event.id, eventType: event.type };
+  const object = event.data?.object;
+  if (event.type === 'invoice.finalized') {
+    if (typeof object !== 'object' || object === null) {
+      throw new WebhookError('WEBHOOK_BAD_EVENT', `${event.id}: invoice.finalized without data.object`);
+    }
+    return {
+      kind: 'ar-invoice',
+      eventId: event.id,
+      eventType: 'invoice.finalized',
+      invoice: object as StripeInvoice,
+    };
   }
 
-  const object = event.data?.object;
-  if (typeof object !== 'object' || object === null) {
-    throw new WebhookError('WEBHOOK_BAD_EVENT', `${event.id}: invoice.finalized without data.object`);
+  if (RECORDED.has(event.type)) {
+    if (typeof object !== 'object' || object === null) {
+      throw new WebhookError('WEBHOOK_BAD_EVENT', `${event.id}: ${event.type} without data.object`);
+    }
+    const record = object as Record<string, unknown>;
+    const rawId = record['id'];
+    const objectId = typeof rawId === 'string' && rawId !== '' ? rawId : event.id;
+    return {
+      kind: 'record',
+      eventId: event.id,
+      eventType: event.type as RecordedStripeEventType,
+      objectId,
+      object: record,
+    };
   }
-  return {
-    kind: 'ar-invoice',
-    eventId: event.id,
-    eventType: 'invoice.finalized',
-    invoice: object as StripeInvoice,
-  };
+
+  return { kind: 'ignored', eventId: event.id, eventType: event.type };
 }

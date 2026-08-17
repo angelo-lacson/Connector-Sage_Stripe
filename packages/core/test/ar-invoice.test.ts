@@ -128,6 +128,17 @@ describe('buildArInvoiceJournal', () => {
     expect(credits).toBe(139500 + 4659 + 100000 + 160000);
   });
 
+  it('swaps debit/credit for a negative gross so Intacct never sees a negative amount', () => {
+    const lines = buildArInvoiceJournal([line({ grossCents: -5000, discountCents: 0 })], ctx);
+    expect(lines.map((l) => [l.accountNo, l.debitCents, l.creditCents])).toEqual([
+      ['11001', null, 5000],
+      ['23000', 5000, null],
+    ]);
+    const debits = lines.reduce((n, l) => n + (l.debitCents ?? 0), 0);
+    const credits = lines.reduce((n, l) => n + (l.creditCents ?? 0), 0);
+    expect(debits).toBe(credits);
+  });
+
   it('returns nothing for an empty batch rather than an empty JE', () => {
     expect(buildArInvoiceJournal([], ctx)).toEqual([]);
   });
@@ -170,6 +181,8 @@ describe('tenant profile (the reference file is ERO\'s company, not ours)', () =
     journal: 'JE-TEST',
     arAccount: '10500',
     deferredRevenueAccount: '24000',
+    stripeBalanceAccount: '10022',
+    feeAccount: '67010',
     locationId: '100',
   };
 

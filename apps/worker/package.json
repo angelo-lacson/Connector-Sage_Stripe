@@ -9,6 +9,7 @@
     "@stripe-sage/aws": "*",
     "@stripe-sage/core": "*",
     "@stripe-sage/intacct": "*",
+    "@stripe-sage/mercury": "*",
     "@stripe-sage/stripe": "*"
   }
 }

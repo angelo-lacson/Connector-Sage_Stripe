@@ -75,6 +75,47 @@ describe('runSageToStripe', () => {
     });
   });
 
+  it('writes the Stripe id back to Sage after create', async () => {
+    const writes: [string, string][] = [];
+    const outcome = await runSageToStripe(
+      [invoice('36')],
+      deps({
+        writeBack: {
+          recordStripeInvoiceId(sageInvoiceId, stripeInvoiceId) {
+            writes.push([sageInvoiceId, stripeInvoiceId]);
+            return Promise.resolve();
+          },
+        },
+      }),
+    );
+    expect(writes).toEqual([['36', 'in_1']]);
+    expect(outcome.results[0]).toMatchObject({ status: 'created', sageWriteBack: 'ok' });
+  });
+
+  it('keeps the Stripe invoice when Sage write-back fails', async () => {
+    const ledger = new InMemoryPostingLedger();
+    const outcome = await runSageToStripe(
+      [invoice('36')],
+      deps({
+        ledger,
+        writeBack: {
+          recordStripeInvoiceId() {
+            return Promise.reject(new Error('posted invoices are locked'));
+          },
+        },
+      }),
+    );
+    expect(outcome.results[0]).toMatchObject({
+      status: 'created',
+      sageWriteBack: 'failed',
+      writeBackError: 'posted invoices are locked',
+    });
+    expect(await ledger.get(postingKey('SAGE-STRIPE', '36', 'collect'))).toMatchObject({
+      state: 'posted',
+      intacctRef: 'in_1',
+    });
+  });
+
   it('dry-run builds the payload, creates nothing, and leaves the ledger empty', async () => {
     const ledger = new InMemoryPostingLedger();
     const poster = new FakePoster({ created: false, payload: { customer: 'cus_demo' } });
@@ -141,6 +182,22 @@ describe('runSageToStripe', () => {
     expect(outcome.skipped).toBe(1);
     expect(poster.drafts).toHaveLength(0);
     expect(await ledger.get(postingKey('SAGE-STRIPE', 'd', 'collect'))).toBeUndefined();
+  });
+
+  it('waits for an in-flight worker instead of creating a second Stripe invoice', async () => {
+    const ledger = new InMemoryPostingLedger();
+    const key = postingKey('SAGE-STRIPE', '36', 'collect');
+    await ledger.claim([key], SAGE_TO_STRIPE_WINDOW);
+    const poster = new FakePoster({ created: true, stripeInvoiceId: 'in_second' });
+
+    const pending = runSageToStripe([invoice('36')], deps({ ledger, poster }));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await ledger.markPosted([key], 'in_first');
+    const outcome = await pending;
+
+    expect(poster.drafts).toHaveLength(0);
+    expect(outcome.alreadyPosted).toBe(1);
+    expect(outcome.results[0]).toMatchObject({ status: 'already-posted', stripeInvoiceId: 'in_first' });
   });
 
   it('releases the claim when Stripe create throws, so a retry can claim again', async () => {

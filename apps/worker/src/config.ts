@@ -13,10 +13,12 @@ import {
   amountIsNet,
   ERO_AUTOHUB_PROFILE,
   invoiceDateOfUtc,
+  isJeTiming,
   postEveryStatus,
   postPaidAndOpenOnly,
   type AmountDerivation,
   type InvoiceStatusRule,
+  type JeTiming,
   type NormalizeConfig,
   type TenantProfile,
 } from '@stripe-sage/core';
@@ -40,6 +42,15 @@ export function statusRuleFrom(bag: SecretBag): InvoiceStatusRule {
   );
 }
 
+/** When GL-AR posts for a Stripe invoice. */
+export function jeTimingFrom(bag: SecretBag): JeTiming {
+  const raw = require_(bag, 'JE_TIMING');
+  if (isJeTiming(raw)) return raw;
+  throw new ConfigError(
+    `JE_TIMING must be "on_finalized", "on_paid", or "weekly_batch", got ${JSON.stringify(raw)}`,
+  );
+}
+
 /**
  * Q5: Stripe price/product id → Sage item code. Supplied as a JSON object.
  *
@@ -58,6 +69,33 @@ export function itemMapFrom(bag: SecretBag): Map<string, string> {
  */
 export function customerMapFrom(bag: SecretBag): Map<string, string> {
   return jsonObjectMap(bag, 'CUSTOMER_MAP_JSON');
+}
+
+/**
+ * Stripe `cus_*` or Sage customer id → `send_invoice` | `charge_automatically`.
+ * Empty defaults every Leg B invoice to `send_invoice` (no auto-charge, no email).
+ */
+export function collectionMethodMapFrom(bag: SecretBag): Map<string, string> {
+  return jsonObjectMap(bag, 'COLLECTION_METHOD_JSON');
+}
+
+/**
+ * Stripe `cus_*` ids omitted from the activity JE. AR posting is unchanged.
+ * Emergence demo: a sandbox customer that does not exist in Sage, which
+ * otherwise 422s the whole week.
+ */
+export function activityExcludedCustomerIdsFrom(bag: SecretBag): Set<string> {
+  const raw = pick(bag, 'ACTIVITY_EXCLUDED_CUSTOMER_IDS', '[]') ?? '[]';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new ConfigError('ACTIVITY_EXCLUDED_CUSTOMER_IDS is not valid JSON');
+  }
+  if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== 'string')) {
+    throw new ConfigError('ACTIVITY_EXCLUDED_CUSTOMER_IDS must be a JSON array of customer ids');
+  }
+  return new Set((parsed as string[]).map((id) => id.trim()).filter((id) => id !== ''));
 }
 
 function jsonObjectMap(bag: SecretBag, name: string): Map<string, string> {
@@ -82,6 +120,8 @@ function jsonObjectMap(bag: SecretBag, name: string): Map<string, string> {
  */
 export function tenantFrom(bag: SecretBag): TenantProfile {
   const field = pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD');
+  const contra = pick(bag, 'TENANT_BALANCE_CONTRA_ACCOUNT');
+  const bank = pick(bag, 'TENANT_BANK_ACCOUNT');
   return {
     name: pick(bag, 'TENANT_NAME', ERO_AUTOHUB_PROFILE.name) ?? ERO_AUTOHUB_PROFILE.name,
     journal: pick(bag, 'TENANT_JOURNAL', ERO_AUTOHUB_PROFILE.journal) ?? ERO_AUTOHUB_PROFILE.journal,
@@ -93,7 +133,13 @@ export function tenantFrom(bag: SecretBag): TenantProfile {
     locationId:
       pick(bag, 'TENANT_LOCATION_ID', ERO_AUTOHUB_PROFILE.locationId) ??
       ERO_AUTOHUB_PROFILE.locationId,
+    stripeBalanceAccount:
+      pick(bag, 'TENANT_STRIPE_BALANCE_ACCOUNT', ERO_AUTOHUB_PROFILE.stripeBalanceAccount) ??
+      ERO_AUTOHUB_PROFILE.stripeBalanceAccount,
+    feeAccount: pick(bag, 'TENANT_FEE_ACCOUNT', ERO_AUTOHUB_PROFILE.feeAccount) ?? ERO_AUTOHUB_PROFILE.feeAccount,
     ...(field !== undefined ? { serviceProviderField: field } : {}),
+    ...(contra !== undefined && contra !== '' ? { balanceContraAccount: contra } : {}),
+    ...(bank !== undefined && bank !== '' ? { bankAccount: bank } : {}),
   };
 }
 

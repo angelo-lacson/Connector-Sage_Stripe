@@ -13,6 +13,10 @@ const K3 = postingKey('GL-AR', 'in_b', 'il_1');
 describe('postingKey', () => {
   it('is (template, invoice, line) — spec §4', () => {
     expect(K1).toBe('GL-AR#in_a#il_1');
+    expect(postingKey('GL-ACTIVITY', 'txn_1', 'ar')).toBe('GL-ACTIVITY#txn_1#ar');
+    expect(postingKey('GL-BALANCE', '2026-08-W3', 'control')).toBe('GL-BALANCE#2026-08-W3#control');
+    expect(postingKey('GL-BANK', 'po_1', 'bank')).toBe('GL-BANK#po_1#bank');
+    expect(postingKey('SAGE-CASH', 'in_a', 'apply')).toBe('SAGE-CASH#in_a#apply');
   });
 
   it('distinguishes same line id across invoices', () => {

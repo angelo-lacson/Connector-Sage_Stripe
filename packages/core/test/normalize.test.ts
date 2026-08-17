@@ -126,7 +126,7 @@ describe('normalizeStripeInvoice', () => {
     ['missing price object', invoice({ lines: { data: [{ id: 'il_x', amount: 100, currency: 'usd' }] } }), 'NORM_UNMAPPED_ITEM'],
     ['non-USD invoice', invoice({ currency: 'eur' }), 'NORM_UNSUPPORTED_CURRENCY'],
     ['non-USD line', invoice({ lines: { data: [{ id: 'il_x', amount: 100, currency: 'cad', price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_UNSUPPORTED_CURRENCY'],
-    ['negative line (Q7)', invoice({ lines: { data: [{ id: 'il_x', amount: -95000, currency: 'usd', price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_NEGATIVE_AMOUNT'],
+    ['credit line with a discount', invoice({ lines: { data: [{ id: 'il_x', amount: -95000, currency: 'usd', discount_amounts: [{ amount: 100 }], price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_NEGATIVE_AMOUNT'],
     ['negative discount entry hidden by a positive sum', invoice({ lines: { data: [{ id: 'il_x', amount: 95000, currency: 'usd', discount_amounts: [{ amount: -500 }, { amount: 600 }], price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_NEGATIVE_AMOUNT'],
     ['non-integer cents', invoice({ lines: { data: [{ id: 'il_x', amount: 950.5, currency: 'usd', price: { id: 'price_castle007', product: 'p' } }] } }), 'NORM_INVALID_AMOUNT'],
     ['missing customer', invoice({ customer: '' }), 'NORM_MISSING_FIELD'],
@@ -147,6 +147,24 @@ describe('normalizeStripeInvoice', () => {
     expect(() => normalizeStripeInvoice(inv, UTC_CONFIG)).toThrow(NormalizeError);
     const lines = normalizeStripeInvoice(inv, { ...UTC_CONFIG, defaultItemCode: 'PR-007' });
     expect(lines[0]?.itemCode).toBe('PR-007');
+  });
+
+  it('passes a credit line through as negative cents (Q7, same customer)', () => {
+    const inv = invoice({
+      lines: {
+        data: [
+          {
+            id: 'il_credit',
+            amount: -5000,
+            currency: 'usd',
+            price: { id: 'price_castle007', product: 'p' },
+          },
+        ],
+      },
+    });
+    const [input] = normalizeStripeInvoice(inv, UTC_CONFIG);
+    expect(input?.grossCents).toBe(-5000);
+    expect(input?.discountCents).toBe(0);
   });
 
   it('accepts an invoice whose totals reconcile (the workings-workbook d check)', () => {

@@ -89,6 +89,7 @@ export function parseArInvoiceRow(raw: unknown): SageArInvoice {
 
   const customerId =
     refId(row['customer']) ?? refId(row['customerId']) ?? refId(row['CUSTVENDID']) ?? '';
+  const customerName = customerNameOf(row['customer']);
   const number =
     stringOf(row['invoiceNumber']) ??
     stringOf(row['documentNumber']) ??
@@ -114,6 +115,7 @@ export function parseArInvoiceRow(raw: unknown): SageArInvoice {
     currency,
     lines: parseLines(row['lines'] ?? row['ARINVOICEITEMS']),
     ...(locationId !== undefined ? { locationId } : {}),
+    ...(customerName !== undefined ? { customerName } : {}),
     ...(totalAmount !== undefined && totalAmount !== null
       ? { totalAmount: totalAmount as string | number }
       : {}),
@@ -160,6 +162,13 @@ function refId(value: unknown): string | undefined {
     return stringOf(rec['id']) ?? stringOf(rec['key']);
   }
   return undefined;
+}
+
+function customerNameOf(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const rec = value as Record<string, unknown>;
+  const name = stringOf(rec['name']) ?? stringOf(rec['printAs']);
+  return name !== undefined && name !== '' ? name : undefined;
 }
 
 function stringOf(value: unknown): string | undefined {

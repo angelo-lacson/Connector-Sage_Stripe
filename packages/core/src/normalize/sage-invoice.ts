@@ -29,6 +29,8 @@ export interface SageArInvoice {
   readonly currency: string;
   /** Header location, when Intacct supplies one. */
   readonly locationId?: string;
+  /** Display name when Intacct nested it on `customer`. */
+  readonly customerName?: string;
   /** Header total, used only when `lines` is empty. */
   readonly totalAmount?: string | number;
   readonly lines: readonly SageArInvoiceLine[];
@@ -57,6 +59,11 @@ export interface SageNormalizeConfig {
    * location are skipped. Matches Leg A's tenant location filter.
    */
   readonly locationId?: string;
+  /**
+   * Stripe `cus_*` or Sage customer id → `send_invoice` | `charge_automatically`.
+   * Missing keys default to `send_invoice` (hosted link, no auto-charge).
+   */
+  readonly collectionMethods?: ReadonlyMap<string, string>;
 }
 
 export type SageNormalizeErrorCode =
@@ -82,14 +89,31 @@ export interface StripeCollectionLine {
   readonly amountCents: number;
 }
 
+export type StripeCollectionMethod = 'send_invoice' | 'charge_automatically';
+
 /** Ready to hand to a Stripe invoice poster. */
 export interface StripeCollectionDraft {
   readonly sageInvoiceId: string;
   readonly sageInvoiceNumber: string;
+  /** Sage customer id as it appears in Intacct (`TUC-…` or `cus_*`). */
+  readonly sageCustomerId: string;
+  /** Stripe `cus_*` after mapping. */
   readonly customerId: string;
+  readonly customerName: string;
+  readonly collectionMethod: StripeCollectionMethod;
   readonly currency: 'usd';
   readonly invoiceDate: string;
   readonly lines: readonly StripeCollectionLine[];
+}
+
+/** Apps Script Auto Charge yes/no. Unknown or empty → hosted invoice, no charge. */
+export function collectionMethodFor(
+  stripeCustomerId: string,
+  sageCustomerId: string,
+  map: ReadonlyMap<string, string> | undefined,
+): StripeCollectionMethod {
+  const raw = map?.get(stripeCustomerId) ?? map?.get(sageCustomerId) ?? '';
+  return raw.trim() === 'charge_automatically' ? 'charge_automatically' : 'send_invoice';
 }
 
 export type SageNormalizeResult =
@@ -156,7 +180,10 @@ export function normalizeSageInvoice(
     draft: {
       sageInvoiceId: invoice.id,
       sageInvoiceNumber: invoice.number === '' ? invoice.id : invoice.number,
+      sageCustomerId: invoice.customerId,
       customerId,
+      customerName: invoice.customerName?.trim() ?? '',
+      collectionMethod: collectionMethodFor(customerId, invoice.customerId, config.collectionMethods),
       currency: 'usd',
       invoiceDate: invoice.invoiceDate,
       lines,
