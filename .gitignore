@@ -12,11 +12,6 @@ coverage/
 .DS_Store
 *.log
 
-# finance source packs and Cursor skill copies — not the connector
-PRDrelated/
-.agents/
-skills-lock.json
-
 # LibreOffice lock files
 .~lock.*#
 .aws-sam/
