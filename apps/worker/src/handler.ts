@@ -93,6 +93,7 @@ import {
 import {
   activityExcludedCustomerIdsFrom,
   arPostingModeFrom,
+  arSubledgerCashAccountFrom,
   arSubledgerDueDaysFrom,
   arSubledgerRevenueAccountFrom,
   arSubledgerUsesStripeNumberFrom,
@@ -386,7 +387,15 @@ async function applyCashToSubledgerInvoice(
     });
     return { replication, cashApply: { posted: false, reason: 'no-sage-invoice' } };
   }
-  const cashApply = await runCashApplyMode(bag, paidInvoice.id, sageInvoiceKey, object);
+  // Stripe-origin: the money is in Stripe's wallet, not the bank. The bank leg
+  // happens later, when Stripe pays out.
+  const cashApply = await runCashApplyMode(
+    bag,
+    paidInvoice.id,
+    sageInvoiceKey,
+    object,
+    arSubledgerCashAccountFrom(bag),
+  );
   return { replication, cashApply };
 }
 
@@ -455,6 +464,8 @@ async function runCashApplyMode(
   stripeInvoiceId: string,
   sageInvoiceId: string,
   object: Record<string, unknown>,
+  /** Defaults to the tenant bank account — correct for Leg B, not for Leg A. */
+  cashGlAccount?: string,
 ): Promise<CashApplyOutcome> {
   const dryRun = isDryRun(bag);
   const client = intacctClient(bag, dryRun);
@@ -479,7 +490,7 @@ async function runCashApplyMode(
       customerId: cashApplyCustomerId(object),
       amountCents: amountPaidCents(object),
       receivedDate,
-      cashGlAccount: tenantFrom(bag).bankAccount?.trim() ?? '',
+      cashGlAccount: (cashGlAccount ?? tenantFrom(bag).bankAccount)?.trim() ?? '',
       paymentMethod,
     },
     {

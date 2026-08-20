@@ -93,6 +93,27 @@ export function arSubledgerRevenueAccountFrom(bag: SecretBag): string | undefine
   return raw.trim() === '' ? undefined : raw.trim();
 }
 
+/**
+ * Where cash lands when a Stripe-origin invoice is paid.
+ *
+ * Unset falls back to the tenant bank account, which is right for Leg B: TUT
+ * collects and the money goes to a bank. It is wrong for AutoHub. At the moment
+ * a customer pays, the money is in Stripe's wallet, not Mercury — the December
+ * workbook is explicit that cash moves in three stages:
+ *
+ *     invoice raised   ->  11001   owed
+ *     customer pays    ->  10022   in Stripe's wallet
+ *     Stripe pays out  ->  10000   in the bank
+ *
+ * Posting payment straight to `10000` skips the middle stage, and the payout
+ * entry (`Dr 10000 / Cr 10022`) then books the bank a second time. Set this to
+ * `10022` so each stage is recorded once.
+ */
+export function arSubledgerCashAccountFrom(bag: SecretBag): string | undefined {
+  const raw = pick(bag, 'AR_SUBLEDGER_CASH_ACCOUNT', '') ?? '';
+  return raw.trim() === '' ? undefined : raw.trim();
+}
+
 /** Pass Stripe's invoice number to Sage, keeping one document sequence. */
 export function arSubledgerUsesStripeNumberFrom(bag: SecretBag): boolean {
   const raw = pick(bag, 'AR_SUBLEDGER_USE_STRIPE_NUMBER', 'false') ?? 'false';

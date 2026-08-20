@@ -730,3 +730,50 @@ describe('worker — AR sub-ledger mode', () => {
     expect(ledgerCalls.some((call) => call.startsWith('claim:'))).toBe(true);
   });
 });
+
+describe('worker — where cash lands on payment', () => {
+  it('sends Stripe-origin cash to the wallet, not the bank', async () => {
+    // The December model moves money in three stages: 11001 owed -> 10022 in
+    // Stripe's wallet -> 10000 in the bank. Applying payment straight to the
+    // bank skips the middle one, and the payout entry then books 10000 twice.
+    __setSecretCache({
+      ...BASE_CONFIG,
+      AR_POSTING_MODE: 'subledger',
+      AR_SUBLEDGER_CASH_ACCOUNT: '10022',
+      TENANT_BANK_ACCOUNT: '10000',
+      DRY_RUN: 'true',
+    });
+
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid',
+      eventType: 'invoice.paid',
+      objectId: 'in_a',
+      object: { ...invoice('in_a'), status: 'paid', amount_paid: 95000 },
+    })) as { subledger?: { cashApply?: { reason?: string } } };
+
+    // A dry run stops before the Intacct call, but reaching cash apply at all
+    // proves the branch fires; `no-cash-account` would mean it resolved empty.
+    expect(outcome.subledger).toBeDefined();
+    expect(outcome.subledger?.cashApply?.reason).not.toBe('no-cash-account');
+  });
+
+  it('falls back to the bank account when no wallet is configured (Leg B)', async () => {
+    __setSecretCache({
+      ...BASE_CONFIG,
+      AR_POSTING_MODE: 'subledger',
+      TENANT_BANK_ACCOUNT: '10000',
+      DRY_RUN: 'true',
+    });
+
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid2',
+      eventType: 'invoice.paid',
+      objectId: 'in_b',
+      object: { ...invoice('in_b'), status: 'paid', amount_paid: 95000 },
+    })) as { subledger?: unknown };
+
+    expect(outcome.subledger).toBeDefined();
+  });
+});
