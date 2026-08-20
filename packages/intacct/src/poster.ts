@@ -57,6 +57,7 @@ export function asArSubledgerPoster(client: IntacctClient): ArSubledgerPoster {
         description: draft.description,
         lines: draft.lines.map((line) => ({
           itemCode: line.itemCode === '' ? undefined : line.itemCode,
+          customerId: draft.customerId,
           amountCents: line.amountCents,
           description: line.description,
           glAccountNo: draft.revenueAccount,
