@@ -683,3 +683,50 @@ describe('worker — activity JE', () => {
     }
   });
 });
+
+/**
+ * Regressions from the 20 Aug audit of the AR sub-ledger path. Both were live
+ * bugs that the happy-path tests could not see, because each needed a *pair* of
+ * settings to go wrong.
+ */
+describe('worker — AR sub-ledger mode', () => {
+  const SUBLEDGER = { ...BASE_CONFIG, AR_POSTING_MODE: 'subledger', DRY_RUN: 'true' };
+
+  it('applies cash on payment even when the receivable posted at finalize', async () => {
+    // JE_TIMING governs when the receivable posts, not whether cash is applied.
+    // Gating cash apply on `on_paid` stranded every `on_finalized` tenant with
+    // an invoice in Sage that nothing could ever settle.
+    __setSecretCache({ ...SUBLEDGER, JE_TIMING: 'on_finalized' });
+
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid',
+      eventType: 'invoice.paid',
+      objectId: 'in_a',
+      object: { ...invoice('in_a'), status: 'paid', amount_paid: 95000 },
+    })) as { subledger?: unknown };
+
+    expect(outcome.subledger).toBeDefined();
+  });
+
+  it('refuses to close a window as journals while invoices carry the receivable', async () => {
+    // The dashboard's "Close window" reaches runArBatch directly, bypassing the
+    // posting-mode branch on the per-invoice path. One click would have booked
+    // every receivable in the window a second time.
+    __setSecretCache(SUBLEDGER);
+    windows['2025-12-W5'] = [{ invoice: invoice('in_a') }];
+
+    await expect(handler({ mode: 'batch', windowId: '2025-12-W5' })).rejects.toThrow(
+      /refusing to post a GL-AR journal/,
+    );
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  it('still closes a window normally in journal mode', async () => {
+    __setSecretCache({ ...BASE_CONFIG, DRY_RUN: 'true' });
+    windows['2025-12-W5'] = [{ invoice: invoice('in_a') }];
+
+    await expect(handler({ mode: 'batch', windowId: '2025-12-W5' })).resolves.toBeDefined();
+    expect(ledgerCalls.some((call) => call.startsWith('claim:'))).toBe(true);
+  });
+});

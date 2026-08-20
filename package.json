@@ -22,7 +22,9 @@
     "payload:dump": "tsx scripts/dump-payload.ts",
     "build:lambdas": "node scripts/build-lambdas.mjs",
     "dashboard:dev": "npm run dev -w @stripe-sage/web",
-    "sam:validate": "sam validate --lint"
+    "sam:validate": "sam validate --lint",
+    "arinvoice:dump": "tsx scripts/dump-ar-invoice.ts",
+    "smoke:arinvoice": "tsx scripts/smoke-ar-invoice.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-dynamodb": "^3.1103.0",

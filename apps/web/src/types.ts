@@ -112,6 +112,8 @@ export interface Reconciliation {
     glBalance: LedgerCounts;
     sageCash: LedgerCounts;
     sageStripe: LedgerCounts;
+    /** Stripe invoices replicated into the Intacct AR sub-ledger. */
+    sageArInvoice: LedgerCounts;
   };
   events: { invoices: number; skippedInWindow: number };
   exceptions: { invoiceId: string; kind?: string }[];

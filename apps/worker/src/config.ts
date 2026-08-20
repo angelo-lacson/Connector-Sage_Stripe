@@ -13,10 +13,12 @@ import {
   amountIsNet,
   ERO_AUTOHUB_PROFILE,
   invoiceDateOfUtc,
+  isArPostingMode,
   isJeTiming,
   postEveryStatus,
   postPaidAndOpenOnly,
   type AmountDerivation,
+  type ArPostingMode,
   type InvoiceStatusRule,
   type JeTiming,
   type NormalizeConfig,
@@ -49,6 +51,52 @@ export function jeTimingFrom(bag: SecretBag): JeTiming {
   throw new ConfigError(
     `JE_TIMING must be "on_finalized", "on_paid", or "weekly_batch", got ${JSON.stringify(raw)}`,
   );
+}
+
+/**
+ * How a Stripe invoice is recorded: the GL-AR journal, or an AR sub-ledger
+ * invoice (Mohit, 19 Aug 2026 — a journal cannot produce an AR aging).
+ *
+ * Defaults to `journal`, the behaviour that is live today. That default is
+ * deliberate: deploying this change must not move a tenant onto a new posting
+ * path by accident, because the two modes must never both run.
+ */
+export function arPostingModeFrom(bag: SecretBag): ArPostingMode {
+  const raw = pick(bag, 'AR_POSTING_MODE', 'journal') ?? 'journal';
+  if (isArPostingMode(raw)) return raw;
+  throw new ConfigError(
+    `AR_POSTING_MODE must be "journal" or "subledger", got ${JSON.stringify(raw)}`,
+  );
+}
+
+/** Terms in days when a Stripe invoice carries no `due_date`. */
+export function arSubledgerDueDaysFrom(bag: SecretBag): number {
+  const raw = pick(bag, 'AR_SUBLEDGER_DUE_DAYS', '30') ?? '30';
+  const days = Number(raw);
+  if (!Number.isFinite(days) || days < 0) {
+    throw new ConfigError(`AR_SUBLEDGER_DUE_DAYS must be a non-negative number, got ${JSON.stringify(raw)}`);
+  }
+  return days;
+}
+
+/**
+ * Revenue/deferred account named on every AR invoice line. Unset means Intacct
+ * derives it from the item's posting configuration.
+ *
+ * Unset is the safer default only if that configuration is right — an item
+ * pointed at income rather than deferred revenue produces a clean invoice and a
+ * wrong P&L, and nothing downstream would catch it. Confirm with finance, then
+ * set this explicitly if the answer is `23000`.
+ */
+export function arSubledgerRevenueAccountFrom(bag: SecretBag): string | undefined {
+  const raw = pick(bag, 'AR_SUBLEDGER_REVENUE_ACCOUNT', '') ?? '';
+  return raw.trim() === '' ? undefined : raw.trim();
+}
+
+/** Pass Stripe's invoice number to Sage, keeping one document sequence. */
+export function arSubledgerUsesStripeNumberFrom(bag: SecretBag): boolean {
+  const raw = pick(bag, 'AR_SUBLEDGER_USE_STRIPE_NUMBER', 'false') ?? 'false';
+  return raw.trim().toLowerCase() === 'true';
 }
 
 /**
