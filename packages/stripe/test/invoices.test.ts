@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { StripeHttpError, StripeInvoiceClient, STRIPE_API_VERSION } from '../src/invoices.js';
+import type { StripeInvoiceCreatePayload } from '../src/invoices.js';
 import type { StripeCollectionDraft } from '@stripe-sage/core';
 
 const DRAFT: StripeCollectionDraft = {
@@ -126,9 +127,9 @@ describe('StripeInvoiceClient', () => {
     const result = await client.create({ ...DRAFT, collectionMethod: 'charge_automatically' });
     expect(result.created).toBe(false);
     if (result.created) return;
-    const payload = result.payload as { invoice: Record<string, string> };
-    expect(payload.invoice.collection_method).toBe('charge_automatically');
-    expect(payload.invoice.days_until_due).toBeUndefined();
+    const payload = result.payload as StripeInvoiceCreatePayload;
+    expect(payload.invoice['collection_method']).toBe('charge_automatically');
+    expect(payload.invoice['days_until_due']).toBeUndefined();
     expect(payload.pay).toBe(true);
     expect(calls).toHaveLength(0);
   });

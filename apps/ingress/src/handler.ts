@@ -180,7 +180,7 @@ async function handleIntacct(
   verifyIntacctWebhookSecret(
     presentedIntacctWebhookSecret({
       headers: event.headers ?? {},
-      query: event.queryStringParameters,
+      query: event.queryStringParameters ?? {},
       bodyFields: fields,
     }),
     require_(secrets, 'INTACCT_WEBHOOK_SECRET'),
