@@ -38,7 +38,20 @@ export const ACTIVITY_GROSS_CATEGORIES = new Set([
   'payment_failure_refund',
 ]);
 
-export const ACTIVITY_FEE_CATEGORIES = new Set(['stripe_fee']);
+/**
+ * Fee rows — Stripe's own charges, not a customer's.
+ *
+ * Two names because two reports use different vocabularies for the same thing:
+ * `fee` in `balance_change_from_activity.itemized.7` (which this parser reads,
+ * and which the worker requests), `stripe_fee` in the Dashboard balance-history
+ * export. Recognising only `stripe_fee` silently dropped every fee row in the
+ * December workbook — 58 rows, $10,297.00 — and overstated the Stripe wallet by
+ * exactly that much, because an unrecognised category is skipped, not rejected.
+ *
+ * December composition, for what these actually are: Billing usage fees, Sigma
+ * fees, and paper-check deposit fees. No customer and no invoice on any of them.
+ */
+export const ACTIVITY_FEE_CATEGORIES = new Set(['fee', 'stripe_fee']);
 
 export class ActivityReportError extends Error {
   override readonly name = 'ActivityReportError';
@@ -71,9 +84,18 @@ export function parseItemizedActivityCsv(csv: string): ActivitySettlementInput[]
       );
     }
 
-    const grossCents = reportAmountCents(csvField(row, 'gross'), index, 'gross');
-    const feeCents = reportAmountCents(csvField(row, 'fee'), index, 'fee');
+    const rawGross = reportAmountCents(csvField(row, 'gross'), index, 'gross');
+    const rawFee = reportAmountCents(csvField(row, 'fee'), index, 'fee');
     const createdDate = isoDateFromReport(csvField(row, 'created_utc', 'created', 'available_on_utc', 'available_on'));
+
+    // A fee row is Stripe billing us, so it clears no receivable. The itemized
+    // report puts the amount in `gross` as a negative and leaves `fee` at zero;
+    // the balance-history export puts it in `fee`. Normalise both to "no gross,
+    // fee positive" so the builder emits Dr fees / Cr wallet and no AR leg —
+    // taking `gross` at face value would credit AR for money no customer paid.
+    const isFee = ACTIVITY_FEE_CATEGORIES.has(category);
+    const grossCents = isFee ? 0 : rawGross;
+    const feeCents = isFee && rawFee === 0 ? -rawGross : rawFee;
 
     settlements.push({
       balanceTransactionId,

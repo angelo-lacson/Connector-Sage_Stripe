@@ -74,6 +74,45 @@ from this export (`Date (UTC) ≥ Dec 29`, house account excluded, 90 invoices):
 Dr 11001 `87,000.44` / Dr 23000 `35,971.60` / Cr 23000 `122,972.04`. When the
 343-line file arrives, these are the acceptance numbers.
 
+## `itemized-activity-dec-2025-utc.csv`
+
+The `Itemized_balance_change_from_ac` tab of finance's Dec-2025 workings
+workbook, extracted 20 Aug 2026. 1,070 rows, 51 columns — Stripe's
+`balance_change_from_activity.itemized.7` report, which is the same report the
+worker requests and `parseItemizedActivityCsv` reads.
+
+This is the activity entry's acceptance gate, and it is the first real evidence
+that entry has ever had: until now it was exercised only against
+`balance-history-2026-07-25-31.csv`, a different report, from a different month,
+whose account provenance is unconfirmed.
+
+`packages/core/test/activity-parity.test.ts` rebuilds the ME JE from these rows
+and checks the three control totals stated on the workbook's `Consero entries`
+tab:
+
+| | Workbook | Built |
+|---|---|---|
+| Cr `11001` activity before fees | 1,195,514.66 | 1,195,514.66 ✅ |
+| Dr `67010` fees | 19,684.34 | 19,684.34 ✅ |
+| Dr `10022` net into the wallet | 1,175,830.32 | 1,175,830.32 ✅ |
+
+**What it caught.** The two Stripe reports name the same thing differently —
+`fee` in the itemized report, `stripe_fee` in the balance-history export. The
+parser recognised only the second, so all 58 fee rows were skipped: an
+unrecognised category is passed over, not rejected. That dropped **$10,297.00**
+of fees and overstated the Stripe wallet by exactly the same amount, and it
+would never have surfaced without a total to check against. Those rows are
+Stripe's own charges — Billing usage, Sigma, and paper-check deposits — with no
+customer and no invoice, and their amount sits in `gross` as a negative rather
+than in `fee`.
+
+**Extraction notes.** Two artefacts of the xlsx round-trip were corrected so the
+file matches what Stripe actually delivers: Excel's date serials were converted
+back to ISO dates, and cached doubles were written in shortest round-trip form
+(`36.549999999999997` → `36.55`). Fifteen entirely empty columns were dropped.
+The preamble row was removed so the header is row 1 and the parser reads it
+directly.
+
 ## `dec-week5-full.csv`
 
 The complete 343-line reference batch, landed 3 Aug 2026. The full-volume gate in
