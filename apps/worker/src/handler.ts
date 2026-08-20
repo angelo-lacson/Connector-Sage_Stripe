@@ -36,6 +36,9 @@ import {
   NormalizeError,
   postsArOnInvoiceFinalized,
   postsArOnInvoicePaid,
+  postsArSubledger,
+  replicatedSageInvoiceKey,
+  runArSubledgerInvoice,
   matchPayoutsToDeposits,
   runActivityBatch,
   runArBatch,
@@ -50,6 +53,7 @@ import {
   ITEMIZED_REPORT_TYPE,
   type ActivityBatchOutcome,
   type ArBatchOutcome,
+  type ArSubledgerOutcome,
   type BalanceControlOutcome,
   type BankPayoutOutcome,
   type CashApplyOutcome,
@@ -69,7 +73,7 @@ import {
   require_,
   type SecretBag,
 } from '@stripe-sage/aws';
-import { AR_PAYMENT_PATH, AR_PAYMENT_SUMMARY_PATH, asJournalPoster, IntacctClient, IntacctHttpError, StaticTokenProvider, tokenProviderFromConfig, xmlGatewayAuthFromMap } from '@stripe-sage/intacct';
+import { AR_PAYMENT_PATH, AR_PAYMENT_SUMMARY_PATH, asArSubledgerPoster, asJournalPoster, IntacctClient, IntacctHttpError, StaticTokenProvider, tokenProviderFromConfig, xmlGatewayAuthFromMap } from '@stripe-sage/intacct';
 import { StripeHttpError, StripeInvoiceClient, StripeReportingClient } from '@stripe-sage/stripe';
 import { MercuryClient, toMercuryDeposit } from '@stripe-sage/mercury';
 
@@ -88,6 +92,10 @@ import {
 } from './bank-flow.js';
 import {
   activityExcludedCustomerIdsFrom,
+  arPostingModeFrom,
+  arSubledgerDueDaysFrom,
+  arSubledgerRevenueAccountFrom,
+  arSubledgerUsesStripeNumberFrom,
   collectionMethodMapFrom,
   customerMapFrom,
   itemMapFrom,
@@ -255,10 +263,24 @@ async function recordStripeEvent(
       const cashApply = await runCashApplyMode(bag, message.objectId, sageInvoiceId, message.object);
       return { recorded: true, posted: false, windowId, objectId: message.objectId, cashApply, isNew };
     }
+    const paidInvoice = asStripeInvoice(message.object, message.objectId);
+
+    // Sub-ledger mode settles the invoice rather than posting a second entry:
+    // Intacct posts the cash GL itself once the payment is applied (A1).
+    //
+    // Deliberately ahead of the JE_TIMING guard. Timing says when the
+    // *receivable* posts; it must not decide whether cash is applied. Gating
+    // this on `on_paid` left an `on_finalized` tenant with an invoice in Sage
+    // that could never be settled — the invoice replicates at finalize, the
+    // payment arrives, and nothing marks it paid.
+    if (paidInvoice !== undefined && postsArSubledger(arPostingModeFrom(bag))) {
+      const subledger = await applyCashToSubledgerInvoice(bag, paidInvoice, message.object);
+      return { recorded: true, windowId, objectId: message.objectId, subledger, isNew };
+    }
+
     if (!postsArOnInvoicePaid(jeTimingFrom(bag))) {
       return { recorded: true, posted: false, windowId, objectId: message.objectId, isNew };
     }
-    const paidInvoice = asStripeInvoice(message.object, message.objectId);
     if (paidInvoice === undefined) {
       log.warn('invoice_paid_missing_invoice_shape', { objectId: message.objectId });
       return { recorded: true, posted: false, windowId, objectId: message.objectId, isNew };
@@ -281,12 +303,22 @@ async function recordStripeEvent(
   return { recorded: true, posted: false, windowId, objectId: message.objectId, isNew };
 }
 
+/**
+ * The one place that chooses between the two receivable paths.
+ *
+ * `journal` posts GL-AR; `subledger` creates an AR invoice and lets Intacct
+ * post the GL from it. Both would book the receivable, so this branch — not a
+ * caller — decides, and only one side ever runs for a given invoice.
+ */
 async function postArInvoice(
   bag: SecretBag,
   windowId: string,
   invoice: StripeInvoice,
 ): Promise<unknown> {
   try {
+    if (postsArSubledger(arPostingModeFrom(bag))) {
+      return await postArSubledgerInvoice(bag, invoice);
+    }
     return await runBatch(bag, windowId, [invoice]);
   } catch (error) {
     if (error instanceof NormalizeError && error.code === 'NORM_UNMAPPED_ITEM') {
@@ -296,6 +328,64 @@ async function postArInvoice(
     }
     throw error;
   }
+}
+
+/** Stripe invoice → AR invoice in the Intacct sub-ledger (`subledger` mode). */
+async function postArSubledgerInvoice(
+  bag: SecretBag,
+  invoice: StripeInvoice,
+): Promise<ArSubledgerOutcome> {
+  const dryRun = isDryRun(bag);
+  // An aging report is a list of receivables that are *still open*. Replicating
+  // only at payment produces invoices that are created and settled in the same
+  // breath, so the aging is permanently empty — the one thing the sub-ledger
+  // was asked for. Sub-ledger tenants want `on_finalized`.
+  const timing = jeTimingFrom(bag);
+  if (!postsArOnInvoiceFinalized(timing)) {
+    log.warn('ar_subledger_timing_defeats_aging', {
+      jeTiming: timing,
+      invoiceId: invoice.id,
+      hint: 'set JE_TIMING=on_finalized so invoices age in Sage before they are paid',
+    });
+  }
+  const outcome = await runArSubledgerInvoice(invoice, {
+    normalize: { ...normalizeConfigFrom(bag), itemMap: await resolvedItemMap(bag) },
+    tenant: tenantFrom(bag),
+    ledger: postingLedger(bag),
+    poster: asArSubledgerPoster(intacctClient(bag, dryRun)),
+    dueDays: arSubledgerDueDaysFrom(bag),
+    revenueAccount: arSubledgerRevenueAccountFrom(bag),
+    useStripeInvoiceNumber: arSubledgerUsesStripeNumberFrom(bag),
+  });
+  log.info('ar_subledger_completed', { dryRun, ...outcome });
+  return outcome;
+}
+
+/**
+ * `invoice.paid` in `subledger` mode: make sure the invoice exists in Sage,
+ * then settle it. Replication runs first because `JE_TIMING=on_paid` means this
+ * event is the first time we have seen the invoice at all; under
+ * `on_finalized` it is already posted and returns `already-posted` untouched.
+ *
+ * The Sage key comes from the ledger rather than a second lookup — the same
+ * record that stops a duplicate invoice is the one that names what to pay.
+ */
+async function applyCashToSubledgerInvoice(
+  bag: SecretBag,
+  paidInvoice: StripeInvoice,
+  object: Record<string, unknown>,
+): Promise<unknown> {
+  const replication = await postArSubledgerInvoice(bag, paidInvoice);
+  const sageInvoiceKey = await replicatedSageInvoiceKey(postingLedger(bag), paidInvoice.id);
+  if (sageInvoiceKey === undefined) {
+    log.warn('ar_subledger_not_replicated', {
+      invoiceId: paidInvoice.id,
+      reason: replication.reason,
+    });
+    return { replication, cashApply: { posted: false, reason: 'no-sage-invoice' } };
+  }
+  const cashApply = await runCashApplyMode(bag, paidInvoice.id, sageInvoiceKey, object);
+  return { replication, cashApply };
 }
 
 function invoiceIdFromStripeObject(
@@ -447,6 +537,19 @@ async function runBatch(
   windowId: string,
   invoices?: readonly StripeInvoice[],
 ): Promise<ArBatchOutcome> {
+  // The dashboard's "Close window" reaches `runArBatch` without passing through
+  // `postArInvoice`, so the posting-mode branch there is not enough on its own:
+  // one operator click in sub-ledger mode would post GL-AR journals on top of
+  // AR invoices that already carry the same receivable. Refuse here, at the
+  // funnel both callers share, rather than trusting nobody presses the button.
+  if (postsArSubledger(arPostingModeFrom(bag))) {
+    throw new Error(
+      `AR_POSTING_MODE=subledger: refusing to post a GL-AR journal for ${windowId}. ` +
+        'The receivable is already on the AR invoice — posting the journal too would book it twice. ' +
+        'Replay the individual invoices instead, or switch AR_POSTING_MODE to journal.',
+    );
+  }
+
   const dryRun = isDryRun(bag);
   const toProcess =
     invoices ?? (await eventStore(bag).listForWindow(windowId)).map((e) => e.invoice);

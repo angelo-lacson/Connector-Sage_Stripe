@@ -12,7 +12,7 @@
 
 import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
 import type { JournalLine, SageArInvoice } from '@stripe-sage/core';
-import { arInvoiceLineListPath, arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceLines, parseArInvoiceList, withParsedLines, type ArInvoiceListQuery } from './ar-invoice.js';
+import { AR_INVOICE_PATH, arInvoiceLineListPath, arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceLines, parseArInvoiceList, withParsedLines, type ArInvoiceListQuery } from './ar-invoice.js';
 import {
   AR_PAYMENT_PATH,
   arPaymentHintOf,
@@ -20,6 +20,12 @@ import {
   type ArPaymentInput,
   type IntacctArPaymentPayload,
 } from './ar-payment.js';
+import {
+  arInvoiceHintOf,
+  toArInvoicePayload,
+  type ArInvoiceCreateInput,
+  type IntacctArInvoicePayload,
+} from './ar-invoice-create.js';
 import {
   parseXmlArPaymentResponse,
   toXmlArPaymentFunction,
@@ -75,6 +81,16 @@ export type PostArPaymentResult =
   | {
       readonly posted: true;
       readonly payload: IntacctArPaymentPayload;
+      readonly intacctRef: string | undefined;
+      readonly response: unknown;
+    };
+
+export type CreateArInvoiceResult =
+  | { readonly posted: false; readonly payload: IntacctArInvoicePayload }
+  | {
+      readonly posted: true;
+      readonly payload: IntacctArInvoicePayload;
+      /** Intacct's record key for the new invoice — cash apply needs this. */
       readonly intacctRef: string | undefined;
       readonly response: unknown;
     };
@@ -166,6 +182,39 @@ export class IntacctClient {
 
     const text = await response.text();
     if (!response.ok) throw new IntacctHttpError(response.status, text, payloadHintOf(payload));
+
+    const body: unknown = text === '' ? undefined : JSON.parse(text);
+    return { posted: true, payload, intacctRef: extractRef(body), response: body };
+  }
+
+  /**
+   * Create an AR invoice in the sub-ledger. Dry-run returns the payload and
+   * does not POST.
+   *
+   * Intacct posts the GL from its own AR configuration once this lands, so a
+   * tenant using this path must NOT also post the GL-AR journal for the same
+   * Stripe invoice — that would book the receivable twice. The returned
+   * `intacctRef` is the invoice key that cash apply later pays against.
+   */
+  async createArInvoice(input: ArInvoiceCreateInput): Promise<CreateArInvoiceResult> {
+    const payload = toArInvoicePayload(input);
+    if (this.config.dryRun === true) {
+      return { posted: false, payload };
+    }
+
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const token = await this.config.tokenProvider.accessToken();
+    const response = await doFetch(`${this.config.baseUrl}${AR_INVOICE_PATH}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const text = await response.text();
+    if (!response.ok) throw new IntacctHttpError(response.status, text, arInvoiceHintOf(payload));
 
     const body: unknown = text === '' ? undefined : JSON.parse(text);
     return { posted: true, payload, intacctRef: extractRef(body), response: body };

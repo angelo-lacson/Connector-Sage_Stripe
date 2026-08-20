@@ -431,6 +431,7 @@ async function handleApi(
         glActivity: ledgerCounts(windowLedger, 'GL-ACTIVITY'),
         glBank: ledgerCounts(windowLedger, 'GL-BANK'),
         glBalance: ledgerCounts(windowLedger, 'GL-BALANCE'),
+        sageArInvoice: ledgerCounts(allLedger, 'SAGE-ARINV'),
         sageCash: ledgerCounts(allLedger, 'SAGE-CASH'),
         sageStripe: ledgerCounts(allLedger, 'SAGE-STRIPE'),
       },

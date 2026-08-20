@@ -100,6 +100,42 @@ Parameters:
       draft invoices. "paid-and-open" is the behaviour we expect finance to
       confirm, and is the safer default for posting.
 
+  ArPostingMode:
+    Type: String
+    AllowedValues: [journal, subledger]
+    Default: journal
+    Description: >-
+      How a Stripe invoice is recorded in Sage. "journal" posts the GL-AR entry
+      and reproduces ERO's upload file (live today). "subledger" creates an AR
+      invoice instead and lets Intacct post the GL from it, which is what makes
+      an AR aging possible (Mohit, 19 Aug 2026). Never both — each books the
+      receivable once, so running both double-counts. Default stays journal so a
+      deploy cannot move a tenant onto the new path by accident.
+
+  ArSubledgerDueDays:
+    Type: String
+    Default: '30'
+    Description: >-
+      Terms in days when a Stripe invoice carries no due_date. Intacct requires
+      a due date on an AR invoice; a journal entry does not.
+
+  ArSubledgerRevenueAccount:
+    Type: String
+    Default: ''
+    Description: >-
+      GL account named on every AR invoice line. Empty means Intacct derives it
+      from the item's posting configuration. Confirm which is wanted before
+      going live: an item pointed at income rather than deferred revenue (23000)
+      produces a correct-looking invoice and a wrong P&L that nothing catches.
+
+  ArSubledgerUseStripeNumber:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: >-
+      Pass Stripe's invoice number through as the Sage document number, keeping
+      one sequence across both systems. False lets Intacct assign its own.
+
   JeTiming:
     Type: String
     AllowedValues: [on_finalized, on_paid, weekly_batch]
@@ -323,6 +359,10 @@ Resources:
           AMOUNT_DERIVATION: !Ref AmountDerivation
           INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
           JE_TIMING: !Ref JeTiming
+          AR_POSTING_MODE: !Ref ArPostingMode
+          AR_SUBLEDGER_DUE_DAYS: !Ref ArSubledgerDueDays
+          AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
+          AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
           TENANT_AR_ACCOUNT: !Ref TenantArAccount
@@ -386,6 +426,7 @@ Resources:
           AMOUNT_DERIVATION: !Ref AmountDerivation
           INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
           JE_TIMING: !Ref JeTiming
+          AR_POSTING_MODE: !Ref ArPostingMode
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
           TENANT_AR_ACCOUNT: !Ref TenantArAccount

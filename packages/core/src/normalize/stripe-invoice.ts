@@ -57,8 +57,16 @@ export interface StripeInvoice {
   /** `draft` | `open` | `paid` | `void` | `uncollectible`. Drives Q13 filtering. */
   readonly status?: string;
   readonly customer_name?: string | null;
+  /** Stripe's document number. Only used when Sage keeps the same sequence. */
+  readonly number?: string;
   /** Unix seconds. Q1: this is the invoice-date source field. */
   readonly created: number;
+  /**
+   * Unix seconds. Present on `send_invoice` invoices; absent on
+   * `charge_automatically`. Only the AR sub-ledger path needs it — a journal
+   * entry has no due date.
+   */
+  readonly due_date?: number | null;
   readonly currency: string;
   /**
    * Integer cents, pre-discount. Optional: when present together with

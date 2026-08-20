@@ -923,6 +923,7 @@ function ReconciliationPage(): ReactNode {
                 ['GL-ACTIVITY', data.ledger.glActivity, data.windowId],
                 ['GL-BANK', data.ledger.glBank, data.windowId],
                 ['GL-BALANCE', data.ledger.glBalance, data.windowId],
+                ['SAGE-ARINV', data.ledger.sageArInvoice, 'all (ar sub-ledger)'],
                 ['SAGE-CASH', data.ledger.sageCash, 'all (sage-cash)'],
                 ['SAGE-STRIPE', data.ledger.sageStripe, 'all (sage-to-stripe)'],
               ] as const

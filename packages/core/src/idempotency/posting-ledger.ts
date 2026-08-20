@@ -39,6 +39,8 @@
 /** Grows as the activity/payout entries and reverse flow come into scope. */
 export type JeTemplate =
   | 'GL-AR'
+  /** Stripe invoice replicated into the Intacct AR sub-ledger. Ref = Sage key. */
+  | 'SAGE-ARINV'
   | 'SAGE-STRIPE'
   | 'SAGE-CASH'
   | 'GL-ACTIVITY'
