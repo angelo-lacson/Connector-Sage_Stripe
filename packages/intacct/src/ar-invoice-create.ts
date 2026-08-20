@@ -16,16 +16,25 @@
  * parity gate keeps proving the *inputs* are right; it stops proving the posted
  * GL is right. Whoever owns the AR posting configuration owns that half now.
  *
- * Field shapes carried over from what is already verified on this tenant:
- * - `txnAmount` is a **string**, never numeric JSON (journal-entry smoke, JE 1945)
- * - the line memo field is `description`, not `memo` (same smoke)
- * - refs are `{ id }` objects, matching `ar-payment.ts` and `payload.ts`
+ * **Field shapes verified against emsofttech-imp on 20 Aug 2026**, by POSTing
+ * and reading back a real invoice. The first attempt was rejected, and the
+ * corrections are worth recording because none were guessable:
  *
- * Names not yet confirmed against a live AR invoice **create**: the read-side
- * parser in `ar-invoice.ts` accepts `invoiceNumber`, `invoiceDate`, `location`,
- * `item` and `txnAmount` coming back from Intacct, which is good evidence for
- * the write shape but is not the same as having posted one. Treat the first
- * live create as the verification step, and keep `DRY_RUN=true` until it passes.
+ * - the line memo field is `memo`. `description` is valid on the *header* and
+ *   rejected on a line — the opposite of the journal entry, where the line
+ *   field is `description` and `memo` is rejected.
+ * - `location` is not a header field at all. It is a line dimension.
+ * - `item` is not a flat line field. It lives under `dimensions`, in the same
+ *   shape the journal-entry payload already uses.
+ * - the receivable account is **not settable on create**. A posted invoice
+ *   carries `overrideOffsetGLAccount`, which looks like the way to name it, but
+ *   sending it is rejected with AR-0279 — including with `11000`, the value
+ *   Intacct itself writes there. It is populated from the AR configuration, not
+ *   accepted from the caller. So `11001` vs `11000` is an Intacct setting after
+ *   all: Accounts Receivable → Configure Accounts Receivable → Account
+ *   Receivable, or the customer's AR account label. Both accounts are category
+ *   `Accounts Receivable`, so `11001` is selectable there.
+ * - `txnAmount` is a string, as on the journal entry.
  *
  * Two questions are deliberately left as caller configuration rather than
  * guessed at, in the same spirit as `AMOUNT_DERIVATION` and `INVOICE_STATUS_RULE`:
@@ -50,6 +59,8 @@ import { PayloadError } from './payload.js';
 export interface ArInvoiceCreateLine {
   /** Sage item (`PR-xxx`). Omitted when the tenant posts amount-only lines. */
   readonly itemCode?: string | undefined;
+  /** Line dimension. Location is line-level here, unlike the journal header. */
+  readonly customerId?: string | undefined;
   /** Integer cents, positive. Credits belong on a credit memo, not here. */
   readonly amountCents: number;
   /** Line memo. Leg A puts the UTC invoice date here, as the journal does. */
@@ -90,10 +101,15 @@ export interface ArInvoiceCreateInput {
 
 export interface IntacctArInvoiceLinePayload {
   readonly txnAmount: string;
-  readonly description: string;
-  readonly item?: { readonly id: string };
+  /** Verified 20 Aug 2026: the field is `memo`. `description` is rejected. */
+  readonly memo: string;
   readonly glAccount?: { readonly id: string };
-  readonly location?: { readonly id: string };
+  /** Same shape the journal entry uses. Location and item live here, not flat. */
+  readonly dimensions?: {
+    readonly location?: { readonly id: string };
+    readonly customer?: { readonly id: string };
+    readonly item?: { readonly id: string };
+  };
 }
 
 export interface IntacctArInvoicePayload {
@@ -128,15 +144,18 @@ export function toArInvoicePayload(input: ArInvoiceCreateInput): IntacctArInvoic
     customer: { id: input.customerId },
     invoiceDate: input.invoiceDate,
     dueDate: input.dueDate,
-    ...(present(input.locationId) ? { location: { id: input.locationId! } } : {}),
     ...(present(input.invoiceNumber) ? { invoiceNumber: input.invoiceNumber! } : {}),
     ...(present(input.referenceNumber) ? { referenceNumber: input.referenceNumber! } : {}),
     ...(present(input.description) ? { description: input.description! } : {}),
-    lines: input.lines.map(toLinePayload),
+    lines: input.lines.map((line, i) => toLinePayload(line, i, input)),
   };
 }
 
-function toLinePayload(line: ArInvoiceCreateLine, index: number): IntacctArInvoiceLinePayload {
+function toLinePayload(
+  line: ArInvoiceCreateLine,
+  index: number,
+  input: ArInvoiceCreateInput,
+): IntacctArInvoiceLinePayload {
   const where = `line ${String(index + 1)}`;
   if (!Number.isInteger(line.amountCents)) {
     throw new PayloadError(`${where}: amount must be integer cents (got ${String(line.amountCents)})`);
@@ -147,13 +166,19 @@ function toLinePayload(line: ArInvoiceCreateLine, index: number): IntacctArInvoi
     );
   }
 
+  const locationId = present(line.locationId) ? line.locationId! : input.locationId;
+  const dimensions = {
+    ...(present(locationId) ? { location: { id: locationId! } } : {}),
+    ...(present(line.customerId) ? { customer: { id: line.customerId! } } : {}),
+    ...(present(line.itemCode) ? { item: { id: line.itemCode! } } : {}),
+  };
+
   return {
     // Same string-amount rule the journal entry needed; REST rejects numeric JSON.
     txnAmount: formatCents(line.amountCents),
-    description: line.description,
-    ...(present(line.itemCode) ? { item: { id: line.itemCode! } } : {}),
+    memo: line.description,
     ...(present(line.glAccountNo) ? { glAccount: { id: line.glAccountNo! } } : {}),
-    ...(present(line.locationId) ? { location: { id: line.locationId! } } : {}),
+    ...(Object.keys(dimensions).length > 0 ? { dimensions } : {}),
   };
 }
 
@@ -166,7 +191,7 @@ export function arInvoiceHintOf(payload: IntacctArInvoicePayload): string {
     `ref=${payload.referenceNumber ?? ''}`,
     `lines=${String(payload.lines.length)}`,
     `total=${total.toFixed(2)}`,
-    `items=${payload.lines.map((line) => line.item?.id ?? '(none)').join(',')}`,
+    `items=${payload.lines.map((line) => line.dimensions?.item?.id ?? '(none)').join(',')}`,
   ].join(' ');
 }
 

@@ -233,7 +233,9 @@ async function recordStripeEvent(
     eventId: message.eventId,
     invoiceId: message.objectId,
     windowId,
-    invoice: invoice as StripeInvoice,
+    // Not an invoice: observed events share this table under a `stripe:` window
+    // and never reach runArBatch. The double cast is the honest spelling.
+    invoice: invoice as unknown as StripeInvoice,
   });
   log.info('stripe_event_recorded', {
     eventId: message.eventId,
@@ -943,6 +945,7 @@ function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
   // Overlap the token round-trip with Dynamo mapping / other work on this tick.
   void tokenProvider.accessToken().catch(() => undefined);
 
+  const xml = xmlGatewayAuthFromMap(bag, baseUrl);
   const client = new IntacctClient({
     baseUrl,
     tokenProvider,
@@ -950,7 +953,7 @@ function intacctClient(bag: SecretBag, dryRun: boolean): IntacctClient {
     payload: {
       serviceProviderField: pick(bag, 'TENANT_SERVICE_PROVIDER_FIELD'),
     },
-    xml: xmlGatewayAuthFromMap(bag, baseUrl),
+    ...(xml !== undefined ? { xml } : {}),
   });
   liveIntacct = { fingerprint, client };
   return client;

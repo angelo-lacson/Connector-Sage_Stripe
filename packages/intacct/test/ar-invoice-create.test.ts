@@ -21,14 +21,32 @@ const CASTLE_MAZDA: ArInvoiceCreateInput = {
 };
 
 describe('toArInvoicePayload', () => {
-  it('maps the header the way the read-side parser expects to see it', () => {
+  it('maps the header, which carries no location — that is a line dimension', () => {
     const payload = toArInvoicePayload(CASTLE_MAZDA);
 
     expect(payload.customer).toEqual({ id: 'cus_SH9CoQSncoMm6I' });
     expect(payload.invoiceDate).toBe('2025-12-29');
     expect(payload.dueDate).toBe('2026-01-28');
-    expect(payload.location).toEqual({ id: '200' });
     expect(payload.referenceNumber).toBe('in_1SkWdlFBnshP8GMF878cbEXM');
+    // Intacct rejected `/location` on the header, 20 Aug 2026.
+    expect(payload).not.toHaveProperty('location');
+  });
+
+  it('puts location and item under `dimensions`, as the journal entry does', () => {
+    const [line] = toArInvoicePayload(CASTLE_MAZDA).lines;
+
+    expect(line?.dimensions?.location).toEqual({ id: '200' });
+    expect(line?.dimensions?.item).toEqual({ id: 'PR-007' });
+    expect(line).not.toHaveProperty('item');
+  });
+
+  it('never names the receivable account — Intacct rejects it on create', () => {
+    // A posted invoice carries `overrideOffsetGLAccount`, which looks settable.
+    // It is not: sending it fails AR-0279 even with 11000, the value Intacct
+    // itself writes. The receivable account comes from the AR configuration.
+    const [line] = toArInvoicePayload(CASTLE_MAZDA).lines;
+
+    expect(line).not.toHaveProperty('overrideOffsetGLAccount');
   });
 
   it('sends the amount as a string, as the journal entry had to', () => {
@@ -38,11 +56,13 @@ describe('toArInvoicePayload', () => {
     expect(typeof line?.txnAmount).toBe('string');
   });
 
-  it('puts the line memo on `description`, never `memo`', () => {
+  it('puts the line memo on `memo`, never `description`', () => {
+    // The reverse of the journal entry, where the line field is `description`.
+    // Intacct rejected `/lines/1/description` on 20 Aug 2026.
     const [line] = toArInvoicePayload(CASTLE_MAZDA).lines;
 
-    expect(line?.description).toBe('2025-12-29');
-    expect(line).not.toHaveProperty('memo');
+    expect(line?.memo).toBe('2025-12-29');
+    expect(line).not.toHaveProperty('description');
   });
 
   it('omits the GL account so Intacct derives it from the item', () => {
@@ -86,7 +106,9 @@ describe('toArInvoicePayload', () => {
       ],
     });
 
-    expect(payload.lines.map((line) => line.item?.id)).toEqual(['PR-007', 'PR-003', 'PR-008']);
+    expect(payload.lines.map((line) => line.dimensions?.item?.id)).toEqual([
+      'PR-007', 'PR-003', 'PR-008',
+    ]);
     expect(payload.lines.map((line) => line.txnAmount)).toEqual(['1121.10', '397.81', '1121.10']);
   });
 
@@ -96,7 +118,7 @@ describe('toArInvoicePayload', () => {
       lines: [{ amountCents: 10_100, description: 'Sage invoice INV-00044' }],
     });
 
-    expect(payload.lines[0]).not.toHaveProperty('item');
+    expect(payload.lines[0]?.dimensions?.item).toBeUndefined();
     expect(payload.lines[0]?.txnAmount).toBe('101.00');
   });
 
