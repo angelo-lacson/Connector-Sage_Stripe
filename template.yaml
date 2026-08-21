@@ -441,6 +441,13 @@ Resources:
           INVOICE_STATUS_RULE: !Ref InvoiceStatusRule
           JE_TIMING: !Ref JeTiming
           AR_POSTING_MODE: !Ref ArPostingMode
+          # The dashboard reports the settings the worker will use, so it needs
+          # the same variables. Without these the Rules page shows "(unset)" for
+          # values the worker actually has.
+          AR_SUBLEDGER_DUE_DAYS: !Ref ArSubledgerDueDays
+          AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
+          AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
+          AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
           TENANT_AR_ACCOUNT: !Ref TenantArAccount
