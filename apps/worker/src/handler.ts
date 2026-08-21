@@ -37,6 +37,7 @@ import {
   postsArOnInvoiceFinalized,
   postsArOnInvoicePaid,
   postsArSubledger,
+  sageOriginKey,
   replicatedSageInvoiceKey,
   runArSubledgerInvoice,
   matchPayoutsToDeposits,
@@ -341,6 +342,21 @@ async function postArInvoice(
   windowId: string,
   invoice: StripeInvoice,
 ): Promise<unknown> {
+  // Leg B created this invoice from a Sage one, so the receivable is already
+  // in Sage. Replicating it back is how a hand-made Sage invoice became two.
+  // Guarded here rather than at the finalize call site because both modes and
+  // both call sites route through this function.
+  const origin = sageOriginKey(invoice);
+  if (origin !== undefined) {
+    log.info('ar_post_skipped_sage_origin', {
+      invoiceId: invoice.id,
+      sageInvoiceKey: origin,
+      windowId,
+      reason: 'created by Leg B from this Sage invoice — replicating it back would duplicate it',
+    });
+    return { recorded: true, posted: false, skipped: 'sage-origin', invoiceId: invoice.id, sageInvoiceKey: origin };
+  }
+
   try {
     if (postsArSubledger(arPostingModeFrom(bag))) {
       return await postArSubledgerInvoice(bag, invoice);

@@ -76,6 +76,27 @@ export interface StripeInvoice {
   /** Integer cents, post-discount. */
   readonly total?: number;
   readonly lines: { readonly data: readonly StripeInvoiceLine[] };
+  /**
+   * Set by Leg B on every invoice it creates from a Sage invoice. Read by
+   * {@link sageOriginKey} — see there for why this matters.
+   */
+  readonly metadata?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The Sage invoice this Stripe invoice was created *from*, if any.
+ *
+ * Mirror of the `referenceNumber` guard in `normalizeSageInvoice`, and it
+ * exists for the same reason. Leg B stamps `sage_invoice_id` on everything it
+ * creates; until now nothing on the Leg A side read it, so a hand-made Sage
+ * invoice went Sage 1204 -> Stripe -> Sage 1205 and finance saw a duplicate.
+ *
+ * The first loop was this exact mistake in the other direction: a marker
+ * written and never read. Fixing one side left the other side unguarded.
+ */
+export function sageOriginKey(invoice: StripeInvoice): string | undefined {
+  const id = invoice.metadata?.['sage_invoice_id'];
+  return typeof id === 'string' && id.trim() !== '' ? id.trim() : undefined;
 }
 
 export interface StripeInvoiceLine {
