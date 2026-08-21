@@ -143,8 +143,11 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'false'
     Description: >-
-      Pass Stripe's invoice number through as the Sage document number, keeping
-      one sequence across both systems. False lets Intacct assign its own.
+      Pass Stripe's invoice number through as the Sage document number. Has no
+      effect while Intacct document sequencing is configured: the number is then
+      auto-generated and the supplied one is silently overridden (verified on
+      emsofttech-imp, 20 Aug 2026). Traceability does not depend on it —
+      referenceNumber carries the Stripe in_... id either way.
 
   JeTiming:
     Type: String

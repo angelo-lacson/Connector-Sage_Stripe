@@ -114,7 +114,20 @@ export function arSubledgerCashAccountFrom(bag: SecretBag): string | undefined {
   return raw.trim() === '' ? undefined : raw.trim();
 }
 
-/** Pass Stripe's invoice number to Sage, keeping one document sequence. */
+/**
+ * Pass Stripe's invoice number to Sage as the document number.
+ *
+ * **Does nothing while Intacct document sequencing is configured** — the schema
+ * says the number is auto-generated in that case, and it is overridden without
+ * an error. Verified on emsofttech-imp 20 Aug 2026: sending
+ * `STRIPE-SEQ-TEST-01` produced `INV-01114`.
+ *
+ * So Mohit's "we can keep the same sequence" (19 Aug) is not achievable this
+ * way unless finance turns sequencing off, which affects every AR document in
+ * the company. The Stripe link already exists regardless: `referenceNumber`
+ * carries the `in_…` id on every invoice we create, which is the traceability
+ * he actually asked for at 18:53.
+ */
 export function arSubledgerUsesStripeNumberFrom(bag: SecretBag): boolean {
   const raw = pick(bag, 'AR_SUBLEDGER_USE_STRIPE_NUMBER', 'false') ?? 'false';
   return raw.trim().toLowerCase() === 'true';
