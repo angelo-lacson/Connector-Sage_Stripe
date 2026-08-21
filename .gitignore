@@ -15,3 +15,8 @@ coverage/
 # LibreOffice lock files
 .~lock.*#
 .aws-sam/
+
+# Fixtures
+docs/
+fixtures/
+memory/

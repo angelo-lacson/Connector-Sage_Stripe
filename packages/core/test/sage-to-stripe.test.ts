@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { InMemoryPostingLedger, postingKey } from '../src/idempotency/posting-ledger.js';
+import { normalizeSageInvoice } from '../src/normalize/sage-invoice.js';
 import type { SageArInvoice } from '../src/normalize/sage-invoice.js';
 import type { StripeCollectionDraft } from '../src/normalize/sage-invoice.js';
 import {
@@ -207,5 +208,66 @@ describe('runSageToStripe', () => {
 
     expect(outcome.failed).toBe(1);
     expect(await ledger.get(postingKey('SAGE-STRIPE', '36', 'collect'))).toBeUndefined();
+  });
+});
+
+/**
+ * Regression for the 20 Aug 2026 feedback loop.
+ *
+ * Switching Leg A to the AR sub-ledger made it write the exact object Leg B
+ * watches for. With no way to tell which system originated an invoice, the two
+ * legs fed each other for eleven hours: 1,093 Sage invoices, 1,125 Stripe ones.
+ */
+describe('loop guard — invoices that already have a Stripe counterpart', () => {
+  const SAGE_ORIGIN: SageArInvoice = {
+    id: '900',
+    number: 'INV-00900',
+    customerId: 'cus_x',
+    state: 'posted',
+    invoiceDate: '2026-08-21',
+    currency: 'USD',
+    locationId: '200',
+    lines: [{ id: 'l1', description: 'Service', amount: '100.00' }],
+  };
+
+  it('collects a genuine Sage-origin invoice', () => {
+    const result = normalizeSageInvoice(SAGE_ORIGIN, { customerMap: new Map() });
+
+    expect(result.kind).toBe('draft');
+  });
+
+  it('refuses one Leg A replicated from Stripe', () => {
+    // This is the loop: Leg A stamps the Stripe id here when it replicates.
+    const result = normalizeSageInvoice(
+      { ...SAGE_ORIGIN, referenceNumber: 'in_1U6Z9hFTvObj5mNpU5dAmJux' },
+      { customerMap: new Map() },
+    );
+
+    expect(result.kind).toBe('skip');
+    if (result.kind !== 'skip') return;
+    expect(result.reason).toContain('already has a Stripe invoice');
+  });
+
+  it('refuses one Leg B has already collected', () => {
+    // Leg B writes the same field back after creating a Stripe invoice, so this
+    // also stops a second Stripe invoice for the same Sage document.
+    const result = normalizeSageInvoice(
+      { ...SAGE_ORIGIN, referenceNumber: 'in_1U6icmFTvObj5mNp2049sQwY' },
+      { customerMap: new Map() },
+    );
+
+    expect(result.kind).toBe('skip');
+  });
+
+  it('still collects when the reference is a real purchase order', () => {
+    // referenceNumber is a customer PO field in ordinary use. Only Stripe ids
+    // block collection, so normal Sage workflow is unaffected.
+    for (const ref of ['PO6917', 'INV-2026-04', '', '   ']) {
+      const result = normalizeSageInvoice(
+        { ...SAGE_ORIGIN, referenceNumber: ref },
+        { customerMap: new Map() },
+      );
+      expect(result.kind, `reference ${JSON.stringify(ref)}`).toBe('draft');
+    }
   });
 });
