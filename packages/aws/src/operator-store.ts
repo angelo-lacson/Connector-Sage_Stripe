@@ -11,6 +11,7 @@
  *   customerMap  — Sage customer id → Stripe cus_*
  *   skipped      — invoice ids an operator asked not to post
  *   exceptions   — invoice id → charge_failed | unmapped_item
+ *   settings     — operator overrides for a fixed allowlist of deploy settings
  *
  * An absent config row means "use the secret bag". An empty object is a
  * deliberate wipe.
@@ -26,7 +27,22 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import type { StripeInvoice } from '@stripe-sage/core';
 
-export type OperatorExceptionKind = 'charge_failed' | 'unmapped_item';
+/**
+ * Why an invoice needs a person.
+ *
+ * `voided` / `uncollectible` are terminal states that arrive *after* the
+ * receivable is already in Sage — under `on_finalized` the invoice posts at
+ * finalize, so the status rule that keeps voided invoices out of the initial
+ * post cannot help. Neither is acted on automatically: reversing is a workflow
+ * operation with a closed-period rule finance has not given us, and a write-off
+ * needs a bad-debt account nobody has named. They are distinct — a void cancels
+ * the receivable, uncollectible keeps it and writes it off.
+ */
+export type OperatorExceptionKind =
+  | 'charge_failed'
+  | 'unmapped_item'
+  | 'voided'
+  | 'uncollectible';
 
 export interface OperatorEventRow {
   readonly windowId: string;
@@ -86,6 +102,33 @@ export class OperatorStore {
 
   async listLedger(): Promise<OperatorLedgerRow[]> {
     return this.scanTable(this.ledgerTable, toLedgerRow);
+  }
+
+  /**
+   * Operator overrides for deploy settings. Absent row means "use what was
+   * deployed"; an empty object means "the operator cleared every override".
+   *
+   * Deliberately a plain string map rather than a typed object: the worker
+   * validates each value with the same parser the deploy path uses, so an
+   * override cannot get past the checks a deploy parameter would face.
+   */
+  async getSettings(): Promise<Readonly<Record<string, string>> | undefined> {
+    const value = await this.getConfig('settings');
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== null && v !== undefined) out[k] = String(v);
+    }
+    return out;
+  }
+
+  async putSettings(entries: Readonly<Record<string, string>>): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.configTable,
+        Item: { configKey: 'settings', value: entries, updatedAt: new Date().toISOString() },
+      }),
+    );
   }
 
   async getMap(key: 'itemMap' | 'customerMap'): Promise<ReadonlyMap<string, string> | undefined> {

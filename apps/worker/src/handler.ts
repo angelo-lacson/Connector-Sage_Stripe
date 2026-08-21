@@ -37,6 +37,7 @@ import {
   postsArOnInvoiceFinalized,
   postsArOnInvoicePaid,
   postsArSubledger,
+  sageOriginKey,
   replicatedSageInvoiceKey,
   runArSubledgerInvoice,
   matchPayoutsToDeposits,
@@ -92,7 +93,9 @@ import {
 } from './bank-flow.js';
 import {
   activityExcludedCustomerIdsFrom,
+  applyOperatorSettings,
   arPostingModeFrom,
+  arSubledgerCashAccountFrom,
   arSubledgerDueDaysFrom,
   arSubledgerRevenueAccountFrom,
   arSubledgerUsesStripeNumberFrom,
@@ -248,6 +251,28 @@ async function recordStripeEvent(
   const relatedInvoiceId = invoiceIdFromStripeObject(message.eventType, message.objectId, message.object);
   const ops = operatorStore(bag);
 
+  // A void or write-off on an invoice we have already replicated. Flagged, not
+  // acted on: reversing in Sage is a workflow operation with a closed-period
+  // rule nobody has given us, and a write-off needs a bad-debt account that is
+  // not named anywhere. Surfacing beats guessing, and beats dropping silently.
+  if (message.eventType === 'invoice.voided' || message.eventType === 'invoice.marked_uncollectible') {
+    const kind = message.eventType === 'invoice.voided' ? 'voided' : 'uncollectible';
+    if (relatedInvoiceId !== undefined) await ops?.setException(relatedInvoiceId, kind);
+    const sageInvoiceKey = await replicatedSageInvoiceKey(postingLedger(bag), message.objectId);
+    log.warn('invoice_terminal_state_needs_review', {
+      eventType: message.eventType,
+      objectId: message.objectId,
+      sageInvoiceKey: sageInvoiceKey ?? '(not replicated)',
+      note: sageInvoiceKey === undefined
+        ? 'never reached Sage — nothing to undo'
+        : 'Sage invoice exists and still carries the receivable',
+    });
+    return {
+      recorded: true, posted: false, windowId, objectId: message.objectId,
+      exception: kind, sageInvoiceKey, isNew,
+    };
+  }
+
   if (message.eventType === 'charge.failed' || message.eventType === 'invoice.payment_failed') {
     if (relatedInvoiceId !== undefined) await ops?.setException(relatedInvoiceId, 'charge_failed');
     log.info('charge_failed_flagged', {
@@ -317,6 +342,21 @@ async function postArInvoice(
   windowId: string,
   invoice: StripeInvoice,
 ): Promise<unknown> {
+  // Leg B created this invoice from a Sage one, so the receivable is already
+  // in Sage. Replicating it back is how a hand-made Sage invoice became two.
+  // Guarded here rather than at the finalize call site because both modes and
+  // both call sites route through this function.
+  const origin = sageOriginKey(invoice);
+  if (origin !== undefined) {
+    log.info('ar_post_skipped_sage_origin', {
+      invoiceId: invoice.id,
+      sageInvoiceKey: origin,
+      windowId,
+      reason: 'created by Leg B from this Sage invoice — replicating it back would duplicate it',
+    });
+    return { recorded: true, posted: false, skipped: 'sage-origin', invoiceId: invoice.id, sageInvoiceKey: origin };
+  }
+
   try {
     if (postsArSubledger(arPostingModeFrom(bag))) {
       return await postArSubledgerInvoice(bag, invoice);
@@ -386,7 +426,15 @@ async function applyCashToSubledgerInvoice(
     });
     return { replication, cashApply: { posted: false, reason: 'no-sage-invoice' } };
   }
-  const cashApply = await runCashApplyMode(bag, paidInvoice.id, sageInvoiceKey, object);
+  // Stripe-origin: the money is in Stripe's wallet, not the bank. The bank leg
+  // happens later, when Stripe pays out.
+  const cashApply = await runCashApplyMode(
+    bag,
+    paidInvoice.id,
+    sageInvoiceKey,
+    object,
+    arSubledgerCashAccountFrom(bag),
+  );
   return { replication, cashApply };
 }
 
@@ -395,7 +443,17 @@ function invoiceIdFromStripeObject(
   objectId: string,
   object: Record<string, unknown>,
 ): string | undefined {
-  if (eventType === 'invoice.paid' || eventType === 'invoice.payment_failed') {
+  // On these the event object *is* the invoice, so the id is the object id.
+  // Everything else (charges, payouts) carries the invoice as a nested ref.
+  // Omitting the terminal states here meant a void was recorded but never
+  // flagged, because the lookup fell through to a `object.invoice` that an
+  // invoice object does not have.
+  if (
+    eventType === 'invoice.paid' ||
+    eventType === 'invoice.payment_failed' ||
+    eventType === 'invoice.voided' ||
+    eventType === 'invoice.marked_uncollectible'
+  ) {
     return objectId.startsWith('in_') ? objectId : undefined;
   }
   const raw = object['invoice'];
@@ -455,6 +513,8 @@ async function runCashApplyMode(
   stripeInvoiceId: string,
   sageInvoiceId: string,
   object: Record<string, unknown>,
+  /** Defaults to the tenant bank account — correct for Leg B, not for Leg A. */
+  cashGlAccount?: string,
 ): Promise<CashApplyOutcome> {
   const dryRun = isDryRun(bag);
   const client = intacctClient(bag, dryRun);
@@ -479,7 +539,7 @@ async function runCashApplyMode(
       customerId: cashApplyCustomerId(object),
       amountCents: amountPaidCents(object),
       receivedDate,
-      cashGlAccount: tenantFrom(bag).bankAccount?.trim() ?? '',
+      cashGlAccount: (cashGlAccount ?? tenantFrom(bag).bankAccount)?.trim() ?? '',
       paymentMethod,
     },
     {
@@ -1065,6 +1125,14 @@ async function dispatch(bag: SecretBag, payload: LambdaEvent): Promise<unknown> 
 
 export async function handler(event: LambdaEvent): Promise<unknown> {
   const bag = await loadSecrets();
+
+  // Operator overrides before any config is read. Reapplied every invocation so
+  // a warm container picks up a change — and so removing one reverts to what
+  // was deployed rather than sticking at the old value.
+  const applied = applyOperatorSettings(await operatorStore(bag)?.getSettings());
+  if (Object.keys(applied).length > 0) {
+    log.info('operator_settings_applied', applied);
+  }
 
   if (!Array.isArray(event.Records)) {
     const result = await dispatch(bag, event);

@@ -112,3 +112,17 @@ describe('classifyStripeEvent', () => {
     expect(() => classifyStripeEvent(body)).toThrow(WebhookError);
   });
 });
+
+describe('terminal invoice states', () => {
+  it('records invoice.voided and invoice.marked_uncollectible', () => {
+    // Both arrive after the receivable is already in Sage under on_finalized,
+    // so classifying them `ignored` lost the only signal that it should not be.
+    for (const type of ['invoice.voided', 'invoice.marked_uncollectible']) {
+      const decision = classifyStripeEvent(
+        JSON.stringify({ id: `evt_${type}`, type, data: { object: { id: 'in_x' } } }),
+      );
+      expect(decision.kind).toBe('record');
+      expect(decision.eventType).toBe(type);
+    }
+  });
+});

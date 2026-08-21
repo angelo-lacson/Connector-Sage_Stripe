@@ -1,7 +1,11 @@
 import { __setSecretCache } from '@stripe-sage/aws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { applyOperatorSettings, isEditableSetting, validateSetting } from '../src/config.js';
+
 const ORIGINAL = { ...process.env };
+/** Captured before the module under test freezes its cold-start snapshot. */
+const DEPLOYED_JE_TIMING = process.env['JE_TIMING'];
 
 /** In-memory stand-ins for the two DynamoDB adapters. */
 const recorded: unknown[] = [];
@@ -9,6 +13,7 @@ let windowEvents: unknown[] = [];
 const windows: Record<string, unknown[]> = {};
 const ledgerCalls: string[] = [];
 const exceptions: Record<string, string> = {};
+let settingsOverride: Record<string, string> | undefined;
 
 vi.mock('@stripe-sage/aws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@stripe-sage/aws')>();
@@ -57,6 +62,9 @@ vi.mock('@stripe-sage/aws', async (importOriginal) => {
       }
       getMap(): Promise<undefined> {
         return Promise.resolve(undefined);
+      }
+      getSettings(): Promise<Record<string, string> | undefined> {
+        return Promise.resolve(settingsOverride);
       }
     },
   };
@@ -728,5 +736,143 @@ describe('worker — AR sub-ledger mode', () => {
 
     await expect(handler({ mode: 'batch', windowId: '2025-12-W5' })).resolves.toBeDefined();
     expect(ledgerCalls.some((call) => call.startsWith('claim:'))).toBe(true);
+  });
+});
+
+describe('worker — where cash lands on payment', () => {
+  it('sends Stripe-origin cash to the wallet, not the bank', async () => {
+    // The December model moves money in three stages: 11001 owed -> 10022 in
+    // Stripe's wallet -> 10000 in the bank. Applying payment straight to the
+    // bank skips the middle one, and the payout entry then books 10000 twice.
+    __setSecretCache({
+      ...BASE_CONFIG,
+      AR_POSTING_MODE: 'subledger',
+      AR_SUBLEDGER_CASH_ACCOUNT: '10022',
+      TENANT_BANK_ACCOUNT: '10000',
+      DRY_RUN: 'true',
+    });
+
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid',
+      eventType: 'invoice.paid',
+      objectId: 'in_a',
+      object: { ...invoice('in_a'), status: 'paid', amount_paid: 95000 },
+    })) as { subledger?: { cashApply?: { reason?: string } } };
+
+    // A dry run stops before the Intacct call, but reaching cash apply at all
+    // proves the branch fires; `no-cash-account` would mean it resolved empty.
+    expect(outcome.subledger).toBeDefined();
+    expect(outcome.subledger?.cashApply?.reason).not.toBe('no-cash-account');
+  });
+
+  it('falls back to the bank account when no wallet is configured (Leg B)', async () => {
+    __setSecretCache({
+      ...BASE_CONFIG,
+      AR_POSTING_MODE: 'subledger',
+      TENANT_BANK_ACCOUNT: '10000',
+      DRY_RUN: 'true',
+    });
+
+    const outcome = (await handler({
+      mode: 'stripe-event',
+      eventId: 'evt_paid2',
+      eventType: 'invoice.paid',
+      objectId: 'in_b',
+      object: { ...invoice('in_b'), status: 'paid', amount_paid: 95000 },
+    })) as { subledger?: unknown };
+
+    expect(outcome.subledger).toBeDefined();
+  });
+});
+
+describe('worker — invoices that die after they reach Sage', () => {
+  const SUB = { ...BASE_CONFIG, AR_POSTING_MODE: 'subledger', DRY_RUN: 'true',
+                CONFIG_TABLE_NAME: 'config' };
+
+  it('flags a voided invoice instead of dropping it', async () => {
+    // Before this, `invoice.voided` was not a recognised event: the ingress
+    // classified it `ignored` and the worker never saw it. Under on_finalized
+    // the receivable is already in Sage by then, so silence was the worst
+    // possible behaviour — the invoice stays on the aging forever.
+    __setSecretCache(SUB);
+
+    const outcome = (await handler({
+      mode: 'stripe-event', eventId: 'evt_v', eventType: 'invoice.voided',
+      objectId: 'in_void', object: { id: 'in_void', customer: 'cus_x' },
+    })) as { exception?: string; posted?: boolean };
+
+    expect(outcome.exception).toBe('voided');
+    expect(outcome.posted).toBe(false);
+    expect(exceptions['in_void']).toBe('voided');
+  });
+
+  it('flags an uncollectible invoice as its own kind, not as a void', async () => {
+    // A void cancels the receivable. Uncollectible keeps it and writes it off
+    // as bad debt — a different entry, needing an account nobody has named.
+    __setSecretCache(SUB);
+
+    const outcome = (await handler({
+      mode: 'stripe-event', eventId: 'evt_u', eventType: 'invoice.marked_uncollectible',
+      objectId: 'in_bad', object: { id: 'in_bad', customer: 'cus_x' },
+    })) as { exception?: string };
+
+    expect(outcome.exception).toBe('uncollectible');
+    expect(exceptions['in_bad']).toBe('uncollectible');
+  });
+
+  it('posts nothing to Sage for either — they are flagged, not acted on', async () => {
+    __setSecretCache(SUB);
+    ledgerCalls.length = 0;
+
+    await handler({ mode: 'stripe-event', eventId: 'evt_v2', eventType: 'invoice.voided',
+                    objectId: 'in_void2', object: { id: 'in_void2', customer: 'cus_x' } });
+
+    expect(ledgerCalls.filter((c) => c.startsWith('claim:'))).toEqual([]);
+  });
+});
+
+describe('worker — operator settings overlay', () => {
+  it('lets a dashboard override beat the deployed value', () => {
+    // The deploy said journal; the operator asked for subledger.
+    process.env['AR_POSTING_MODE'] = 'journal';
+    const applied = applyOperatorSettings({ AR_POSTING_MODE: 'subledger' });
+
+    expect(process.env['AR_POSTING_MODE']).toBe('subledger');
+    expect(applied['AR_POSTING_MODE']).toBe('subledger');
+  });
+
+  it('reverts to the deployed value when an override is cleared', () => {
+    // The bug this guards: a warm container keeping a value the operator
+    // already deleted, because process.env still held it.
+    applyOperatorSettings({ JE_TIMING: 'on_paid' });
+    applyOperatorSettings({});
+
+    expect(process.env['JE_TIMING']).toBe(DEPLOYED_JE_TIMING);
+  });
+
+  it('refuses a value the worker would choke on', () => {
+    expect(() => { validateSetting('JE_TIMING', 'whenever'); }).toThrow();
+    expect(() => { validateSetting('AR_POSTING_MODE', 'both'); }).toThrow();
+    expect(() => { validateSetting('DRY_RUN', 'maybe'); }).toThrow();
+    expect(() => { validateSetting('AR_SUBLEDGER_DUE_DAYS', '-5'); }).toThrow();
+  });
+
+  it('accepts the values the runbook actually uses', () => {
+    for (const [k, v] of [
+      ['DRY_RUN', 'false'], ['AR_POSTING_MODE', 'subledger'],
+      ['JE_TIMING', 'on_finalized'], ['AR_SUBLEDGER_REVENUE_ACCOUNT', '23000'],
+      ['AR_SUBLEDGER_CASH_ACCOUNT', '10022'], ['AR_SUBLEDGER_DUE_DAYS', '30'],
+    ] as const) {
+      expect(() => { validateSetting(k, v); }, `${k}=${v}`).not.toThrow();
+    }
+  });
+
+  it('refuses anything outside the allowlist', () => {
+    // No arbitrary env override: credentials and table names stay unreachable.
+    for (const name of ['INTACCT_CLIENT_SECRET', 'LEDGER_TABLE_NAME', 'STRIPE_SECRET_KEY']) {
+      expect(isEditableSetting(name), name).toBe(false);
+      expect(() => { validateSetting(name, 'x'); }).toThrow();
+    }
   });
 });

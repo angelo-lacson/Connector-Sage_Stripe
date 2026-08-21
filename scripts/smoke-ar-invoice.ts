@@ -21,6 +21,7 @@
  *   npx tsx scripts/smoke-ar-invoice.ts --live               # creates it
  *   npx tsx scripts/smoke-ar-invoice.ts --live --account 23000 --amount 950
  *   npx tsx scripts/smoke-ar-invoice.ts --live --customer cus_… --item PR-007
+ *   npx tsx scripts/smoke-ar-invoice.ts --live --number C0DE1234-0001
  */
 
 import { parseAmountToCents } from '@stripe-sage/core';
@@ -56,6 +57,9 @@ async function main(): Promise<void> {
     invoiceDate,
     dueDate: arg('--due') ?? isoDaysFromToday(dueDays),
     locationId: arg('--location') ?? '200',
+    // Honoured only when document sequencing is off; Intacct auto-assigns
+    // otherwise. Pass --number to check which applies on this tenant.
+    ...(arg('--number') !== undefined ? { invoiceNumber: arg('--number')! } : {}),
     // A recognisable fake, so nothing collides with a real Stripe invoice.
     referenceNumber: arg('--reference') ?? `in_smoke_${String(Date.now())}`,
     description: 'Stripe Sage smoke — AR invoice create',

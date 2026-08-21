@@ -104,6 +104,9 @@ export function parseArInvoiceRow(raw: unknown): SageArInvoice {
     refId(row['currency']) ??
     'USD';
   const locationId = refId(row['location']) ?? refId(row['locationId']);
+  // The Stripe↔Sage link, and the loop guard's only input.
+  const referenceNumber =
+    stringOf(row['referenceNumber']) ?? stringOf(row['REFERENCENO']) ?? stringOf(row['PONUMBER']);
   const totalAmount = row['totalAmount'] ?? row['txnAmount'] ?? row['totalDue'];
 
   const invoice: SageArInvoice = {
@@ -116,6 +119,7 @@ export function parseArInvoiceRow(raw: unknown): SageArInvoice {
     lines: parseLines(row['lines'] ?? row['ARINVOICEITEMS']),
     ...(locationId !== undefined ? { locationId } : {}),
     ...(customerName !== undefined ? { customerName } : {}),
+    ...(referenceNumber !== undefined && referenceNumber !== '' ? { referenceNumber } : {}),
     ...(totalAmount !== undefined && totalAmount !== null
       ? { totalAmount: totalAmount as string | number }
       : {}),

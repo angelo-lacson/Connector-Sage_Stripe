@@ -31,6 +31,13 @@ export interface SageArInvoice {
   readonly locationId?: string;
   /** Display name when Intacct nested it on `customer`. */
   readonly customerName?: string;
+  /**
+   * Sage's reference field. Carries the Stripe `in_…` id whenever this invoice
+   * already has a Stripe counterpart — written by Leg A when it replicates a
+   * Stripe invoice, and written back by Leg B after it creates one. Either way
+   * its presence means "do not create a Stripe invoice for this".
+   */
+  readonly referenceNumber?: string;
   /** Header total, used only when `lines` is empty. */
   readonly totalAmount?: string | number;
   readonly lines: readonly SageArInvoiceLine[];
@@ -122,6 +129,9 @@ export type SageNormalizeResult =
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Stripe invoice ids are `in_` plus base62. Nothing else lands in this field. */
+const STRIPE_INVOICE_ID = /^in_[A-Za-z0-9]+$/;
+
 /**
  * Posted invoices become a collection draft. Draft/paid/other states, a
  * location mismatch, and a zero total are skips rather than errors — they
@@ -144,6 +154,25 @@ export function normalizeSageInvoice(
   const state = invoice.state.trim().toLowerCase();
   if (state !== 'posted') {
     return { kind: 'skip', reason: `state ${invoice.state || '(empty)'} is not posted` };
+  }
+
+  // Loop guard. Leg A replicates a Stripe invoice into the AR sub-ledger and
+  // stamps the Stripe id here; Leg B stamps the same field after creating a
+  // Stripe invoice. Either way the invoice already has a Stripe counterpart,
+  // and collecting it again would create a second one.
+  //
+  // Without this the two legs feed each other: Leg A writes an AR invoice, the
+  // Intacct webhook fires, Leg B reads it as Sage-origin and creates a Stripe
+  // invoice, which finalizes and comes back to Leg A. That ran unnoticed on
+  // emsofttech-imp for eleven hours on 20 Aug 2026 and produced 1,093 Sage
+  // invoices and 1,125 Stripe ones. It was invisible because `referenceNumber`
+  // was not parsed at all, so Leg B could not see the marker Leg A was writing.
+  const reference = invoice.referenceNumber?.trim() ?? '';
+  if (STRIPE_INVOICE_ID.test(reference)) {
+    return {
+      kind: 'skip',
+      reason: `already has a Stripe invoice (${reference}) — refusing to create a second`,
+    };
   }
 
   if (config.locationId !== undefined && config.locationId !== '') {
