@@ -734,7 +734,6 @@ function SettingsEditor({ readOnly }: { readOnly: readonly ReadOnlyRule[] }): Re
           <tr>
             <th>Setting</th>
             <th>Value</th>
-            <th>Deployed</th>
             <th>Source</th>
           </tr>
         </thead>
@@ -749,21 +748,34 @@ function SettingsEditor({ readOnly }: { readOnly: readonly ReadOnlyRule[] }): Re
                   onChange={(e) => { setEdits({ ...edits, [s.name]: e.target.value }); }}
                 />
               </td>
-              <td className="mono muted">{s.deployed === '' ? '(unset)' : s.deployed}</td>
               <td>
                 <span className={`pill ${s.source === 'dashboard' ? 'warn' : 'ok'}`}>{s.source}</span>
+                {s.source === 'dashboard' ? (
+                  <>
+                    {' '}
+                    <span className="muted">
+                      overriding <span className="mono">{s.deployed === '' ? '(unset)' : s.deployed}</span>
+                    </span>
+                  </>
+                ) : null}
+                {edits[s.name] !== undefined && edits[s.name] !== s.value ? (
+                  <>
+                    {' '}
+                    <span className="pill warn">unsaved</span>
+                  </>
+                ) : null}
               </td>
             </tr>
           ))}
           <tr>
-            <td colSpan={4} className="muted">
+            <td colSpan={3} className="muted">
               Set at deploy time — not editable here.
             </td>
           </tr>
           {readOnly.map((r) => (
             <tr key={r.label}>
               <td>{r.label}</td>
-              <td className="mono" colSpan={2}>{r.value}</td>
+              <td className="mono">{r.value}</td>
               <td>
                 <span className="pill">deploy</span>
               </td>
@@ -806,8 +818,9 @@ function RulesPage(): ReactNode {
     <>
       <h2>Rules</h2>
       <p className="muted">
-        Settings below can be changed here and take effect on the next event — no deploy.
-        Anything showing <strong>dashboard</strong> is overriding what was deployed.
+        <strong>Value</strong> is what the worker uses right now. Changes take effect on the
+        next event — no deploy. A row marked <strong>dashboard</strong> is overriding the value
+        the stack was deployed with, which is shown beside it.
       </p>
       <SettingsEditor
         readOnly={[
