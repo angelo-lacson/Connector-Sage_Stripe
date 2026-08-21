@@ -47,7 +47,15 @@ import {
   depositsFromStore,
   payoutsForWindow,
 } from '../../worker/src/bank-flow.js';
-import { customerMapFrom, itemMapFrom, normalizeConfigFrom, tenantFrom } from '../../worker/src/config.js';
+import {
+  customerMapFrom,
+  EDITABLE_SETTINGS,
+  isEditableSetting,
+  itemMapFrom,
+  normalizeConfigFrom,
+  tenantFrom,
+  validateSetting,
+} from '../../worker/src/config.js';
 
 interface ApiGatewayEvent {
   readonly rawPath?: string;
@@ -467,6 +475,49 @@ async function handleApi(
     return json(200, {
       ledger: rows.sort((a, b) => (b.postedAt ?? b.claimedAt ?? '').localeCompare(a.postedAt ?? a.claimedAt ?? '')),
     });
+  }
+
+  if (method === 'GET' && rest === '/settings') {
+    const overrides = (await ops.getSettings()) ?? {};
+    return json(200, {
+      settings: EDITABLE_SETTINGS.map((name) => ({
+        name,
+        // What the worker will actually use, and where it came from.
+        value: overrides[name] ?? pick(bag, name, '') ?? '',
+        deployed: pick(bag, name, '') ?? '',
+        source: overrides[name] !== undefined && overrides[name] !== '' ? 'dashboard' : 'deploy',
+      })),
+    });
+  }
+
+  if (method === 'PUT' && rest === '/settings') {
+    const body = parseBody(event) as { entries?: unknown };
+    const entries = asStringMap(body.entries);
+    if (entries === undefined) return json(400, { error: 'Body must be { entries: { NAME: "value" } }' });
+
+    // Validate before storing. A value the worker would choke on is refused
+    // here, so a bad edit cannot take the pipeline down between invocations.
+    for (const [name, value] of Object.entries(entries)) {
+      if (!isEditableSetting(name)) {
+        return json(400, { error: `${name} is not an editable setting` });
+      }
+      try {
+        validateSetting(name, value);
+      } catch (error) {
+        return json(400, { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    const before = (await ops.getSettings()) ?? {};
+    await ops.putSettings(entries);
+    // Deliberately loud: DRY_RUN is in this set, and a change to it decides
+    // whether the next event writes to a real ledger.
+    log.warn('dashboard_settings_updated', {
+      before,
+      after: entries,
+      changed: Object.keys(entries).filter((k) => before[k] !== entries[k]),
+    });
+    return json(200, { ok: true, settings: entries });
   }
 
   if (method === 'GET' && rest === '/mappings') {

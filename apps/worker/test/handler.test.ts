@@ -1,7 +1,11 @@
 import { __setSecretCache } from '@stripe-sage/aws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { applyOperatorSettings, isEditableSetting, validateSetting } from '../src/config.js';
+
 const ORIGINAL = { ...process.env };
+/** Captured before the module under test freezes its cold-start snapshot. */
+const DEPLOYED_JE_TIMING = process.env['JE_TIMING'];
 
 /** In-memory stand-ins for the two DynamoDB adapters. */
 const recorded: unknown[] = [];
@@ -9,6 +13,7 @@ let windowEvents: unknown[] = [];
 const windows: Record<string, unknown[]> = {};
 const ledgerCalls: string[] = [];
 const exceptions: Record<string, string> = {};
+let settingsOverride: Record<string, string> | undefined;
 
 vi.mock('@stripe-sage/aws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@stripe-sage/aws')>();
@@ -57,6 +62,9 @@ vi.mock('@stripe-sage/aws', async (importOriginal) => {
       }
       getMap(): Promise<undefined> {
         return Promise.resolve(undefined);
+      }
+      getSettings(): Promise<Record<string, string> | undefined> {
+        return Promise.resolve(settingsOverride);
       }
     },
   };
@@ -821,5 +829,50 @@ describe('worker — invoices that die after they reach Sage', () => {
                     objectId: 'in_void2', object: { id: 'in_void2', customer: 'cus_x' } });
 
     expect(ledgerCalls.filter((c) => c.startsWith('claim:'))).toEqual([]);
+  });
+});
+
+describe('worker — operator settings overlay', () => {
+  it('lets a dashboard override beat the deployed value', () => {
+    // The deploy said journal; the operator asked for subledger.
+    process.env['AR_POSTING_MODE'] = 'journal';
+    const applied = applyOperatorSettings({ AR_POSTING_MODE: 'subledger' });
+
+    expect(process.env['AR_POSTING_MODE']).toBe('subledger');
+    expect(applied['AR_POSTING_MODE']).toBe('subledger');
+  });
+
+  it('reverts to the deployed value when an override is cleared', () => {
+    // The bug this guards: a warm container keeping a value the operator
+    // already deleted, because process.env still held it.
+    applyOperatorSettings({ JE_TIMING: 'on_paid' });
+    applyOperatorSettings({});
+
+    expect(process.env['JE_TIMING']).toBe(DEPLOYED_JE_TIMING);
+  });
+
+  it('refuses a value the worker would choke on', () => {
+    expect(() => { validateSetting('JE_TIMING', 'whenever'); }).toThrow();
+    expect(() => { validateSetting('AR_POSTING_MODE', 'both'); }).toThrow();
+    expect(() => { validateSetting('DRY_RUN', 'maybe'); }).toThrow();
+    expect(() => { validateSetting('AR_SUBLEDGER_DUE_DAYS', '-5'); }).toThrow();
+  });
+
+  it('accepts the values the runbook actually uses', () => {
+    for (const [k, v] of [
+      ['DRY_RUN', 'false'], ['AR_POSTING_MODE', 'subledger'],
+      ['JE_TIMING', 'on_finalized'], ['AR_SUBLEDGER_REVENUE_ACCOUNT', '23000'],
+      ['AR_SUBLEDGER_CASH_ACCOUNT', '10022'], ['AR_SUBLEDGER_DUE_DAYS', '30'],
+    ] as const) {
+      expect(() => { validateSetting(k, v); }, `${k}=${v}`).not.toThrow();
+    }
+  });
+
+  it('refuses anything outside the allowlist', () => {
+    // No arbitrary env override: credentials and table names stay unreachable.
+    for (const name of ['INTACCT_CLIENT_SECRET', 'LEDGER_TABLE_NAME', 'STRIPE_SECRET_KEY']) {
+      expect(isEditableSetting(name), name).toBe(false);
+      expect(() => { validateSetting(name, 'x'); }).toThrow();
+    }
   });
 });

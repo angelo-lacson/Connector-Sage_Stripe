@@ -43,6 +43,15 @@ export interface EventRow {
   receivedAt?: string;
   skipped?: boolean;
   exception?: string;
+}
+
+export interface OperatorSetting {
+  name: string;
+  /** What the worker will use — the override if there is one, else the deploy value. */
+  value: string;
+  /** What the stack was deployed with, shown so an override is obvious. */
+  deployed: string;
+  source: 'deploy' | 'dashboard';
   customer?: string;
   status?: string;
   currency?: string;

@@ -92,6 +92,7 @@ import {
 } from './bank-flow.js';
 import {
   activityExcludedCustomerIdsFrom,
+  applyOperatorSettings,
   arPostingModeFrom,
   arSubledgerCashAccountFrom,
   arSubledgerDueDaysFrom,
@@ -1108,6 +1109,14 @@ async function dispatch(bag: SecretBag, payload: LambdaEvent): Promise<unknown> 
 
 export async function handler(event: LambdaEvent): Promise<unknown> {
   const bag = await loadSecrets();
+
+  // Operator overrides before any config is read. Reapplied every invocation so
+  // a warm container picks up a change — and so removing one reverts to what
+  // was deployed rather than sticking at the old value.
+  const applied = applyOperatorSettings(await operatorStore(bag)?.getSettings());
+  if (Object.keys(applied).length > 0) {
+    log.info('operator_settings_applied', applied);
+  }
 
   if (!Array.isArray(event.Records)) {
     const result = await dispatch(bag, event);

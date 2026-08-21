@@ -26,6 +26,108 @@ import {
 } from '@stripe-sage/core';
 import { ConfigError, pick, require_, type SecretBag } from '@stripe-sage/aws';
 
+/**
+ * Settings an operator may change from the dashboard without a deploy.
+ *
+ * An allowlist, not "any env var": these are the switches the runbook asks
+ * people to flip between tests, and nothing else is reachable. Each is
+ * validated on write with the same parser the deploy path uses, so a bad value
+ * is refused at the dashboard rather than crashing the worker later.
+ *
+ * `DRY_RUN` is deliberately included. It is the first precondition in every
+ * test and the fastest way to stop a runaway — waiting on a five-minute deploy
+ * to stop writing to a live ledger is the wrong trade. It is also the setting
+ * most worth logging loudly, which `applyOperatorSettings` does.
+ */
+export const EDITABLE_SETTINGS = [
+  'DRY_RUN',
+  'AR_POSTING_MODE',
+  'JE_TIMING',
+  'AR_SUBLEDGER_REVENUE_ACCOUNT',
+  'AR_SUBLEDGER_CASH_ACCOUNT',
+  'AR_SUBLEDGER_DUE_DAYS',
+  'AR_SUBLEDGER_USE_STRIPE_NUMBER',
+  'INVOICE_STATUS_RULE',
+  'AMOUNT_DERIVATION',
+  'DEMO_DEFAULT_ITEM_CODE',
+] as const;
+export type EditableSetting = (typeof EDITABLE_SETTINGS)[number];
+
+const EDITABLE = new Set<string>(EDITABLE_SETTINGS);
+
+export function isEditableSetting(name: string): name is EditableSetting {
+  return EDITABLE.has(name);
+}
+
+/**
+ * Reject a value the worker would choke on, at the moment it is saved.
+ *
+ * Reuses the real parsers rather than duplicating their rules, so the two can
+ * never drift: whatever a deploy would refuse, the dashboard refuses too.
+ */
+export function validateSetting(name: string, value: string): void {
+  if (!isEditableSetting(name)) {
+    throw new ConfigError(`${name} is not an editable setting`);
+  }
+  const probe: SecretBag = { [name]: value };
+  const saved = process.env[name];
+  try {
+    delete process.env[name];   // `pick` reads env first; probe the value given
+    switch (name) {
+      case 'DRY_RUN':
+        if (!['true', 'false'].includes(value.trim().toLowerCase())) {
+          throw new ConfigError('DRY_RUN must be "true" or "false"');
+        }
+        break;
+      case 'AR_POSTING_MODE': arPostingModeFrom(probe); break;
+      case 'JE_TIMING': jeTimingFrom(probe); break;
+      case 'INVOICE_STATUS_RULE': statusRuleFrom(probe); break;
+      case 'AMOUNT_DERIVATION': amountDerivationFrom(probe); break;
+      case 'AR_SUBLEDGER_DUE_DAYS': arSubledgerDueDaysFrom(probe); break;
+      case 'AR_SUBLEDGER_USE_STRIPE_NUMBER':
+        if (!['true', 'false'].includes(value.trim().toLowerCase())) {
+          throw new ConfigError(`${name} must be "true" or "false"`);
+        }
+        break;
+      default:
+        break;   // free-text account codes; empty means "unset"
+    }
+  } finally {
+    if (saved !== undefined) process.env[name] = saved;
+  }
+}
+
+/**
+ * The values the worker was deployed with, captured once at cold start.
+ *
+ * Overrides are applied by writing to `process.env`, because `pick` reads env
+ * first and every call site already goes through it — the alternative was
+ * threading an overlay through fifteen functions. The snapshot is what makes
+ * *removing* an override work: without it a warm container would keep serving a
+ * value the operator had already deleted.
+ */
+const DEPLOYED: Readonly<Record<string, string | undefined>> = Object.freeze(
+  Object.fromEntries(EDITABLE_SETTINGS.map((name) => [name, process.env[name]])),
+);
+
+/** Apply operator overrides for this invocation. Returns what changed. */
+export function applyOperatorSettings(
+  overrides: Readonly<Record<string, string>> | undefined,
+): Record<string, string> {
+  const applied: Record<string, string> = {};
+  for (const name of EDITABLE_SETTINGS) {
+    const deployed = DEPLOYED[name];
+    const override = overrides?.[name];
+    const wanted = override !== undefined && override !== '' ? override : deployed;
+    if (wanted === undefined) delete process.env[name];
+    else process.env[name] = wanted;
+    if (override !== undefined && override !== '' && override !== deployed) {
+      applied[name] = override;
+    }
+  }
+  return applied;
+}
+
 /** Q2: is Stripe's per-line `amount` pre- or post-discount? */
 export function amountDerivationFrom(bag: SecretBag): AmountDerivation {
   const raw = require_(bag, 'AMOUNT_DERIVATION');

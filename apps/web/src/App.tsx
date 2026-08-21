@@ -6,6 +6,7 @@ import type {
   EventRow,
   LedgerRow,
   Mappings,
+  OperatorSetting,
   Overview,
   PayoutMatches,
   Reconciliation,
@@ -685,6 +686,91 @@ function BankPayoutPanel({
   );
 }
 
+/**
+ * Deploy settings an operator can change without a deploy.
+ *
+ * Values are validated server-side with the same parsers the deploy path uses,
+ * so a bad entry comes back as a 400 rather than breaking the next invocation.
+ * Clearing a field removes the override and reverts to the deployed value —
+ * which is why the deployed value is always shown next to the input.
+ */
+function SettingsEditor(): ReactNode {
+  const { data, error, reload } = useLoad<{ settings: OperatorSetting[] }>(
+    () => api('/admin/settings'),
+    [],
+  );
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (error !== '') return <p className="bad">{error}</p>;
+  if (data === undefined) return <p className="muted">Loading settings…</p>;
+
+  const valueOf = (s: OperatorSetting): string => edits[s.name] ?? s.value;
+  const dirty = Object.keys(edits).length > 0;
+
+  const save = (): void => {
+    setBusy(true);
+    const entries: Record<string, string> = {};
+    for (const s of data.settings) {
+      const v = valueOf(s);
+      if (v !== s.deployed) entries[s.name] = v;
+    }
+    void api('/admin/settings', { method: 'PUT', body: JSON.stringify({ entries }) })
+      .then(() => {
+        setMsg('Saved — applies on the next event');
+        setEdits({});
+        reload();
+      })
+      .catch((err: unknown) => setMsg(err instanceof Error ? err.message : 'Failed'))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="panel">
+      <table>
+        <thead>
+          <tr>
+            <th>Setting</th>
+            <th>Value</th>
+            <th>Deployed</th>
+            <th>Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.settings.map((s) => (
+            <tr key={s.name}>
+              <td className="mono">{s.name}</td>
+              <td>
+                <input
+                  value={valueOf(s)}
+                  aria-label={s.name}
+                  onChange={(e) => { setEdits({ ...edits, [s.name]: e.target.value }); }}
+                />
+              </td>
+              <td className="mono muted">{s.deployed === '' ? '(unset)' : s.deployed}</td>
+              <td>
+                <span className={`pill ${s.source === 'dashboard' ? 'warn' : 'ok'}`}>{s.source}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        <button onClick={save} disabled={busy || !dirty}>
+          {busy ? 'Saving…' : 'Save settings'}
+        </button>{' '}
+        {dirty ? <span className="muted">unsaved changes</span> : null}{' '}
+        <span className="muted">{msg}</span>
+      </p>
+      <p className="muted">
+        Clear a field to drop the override and go back to the deployed value.
+        <strong> DRY_RUN=false means the next event writes to Sage for real.</strong>
+      </p>
+    </div>
+  );
+}
+
 function RulesPage(): ReactNode {
   const { data, error } = useLoad(() => api<Overview>('/admin/overview'), []);
   const [sageKey, setSageKey] = useState('');
@@ -704,7 +790,11 @@ function RulesPage(): ReactNode {
   return (
     <>
       <h2>Rules</h2>
-      <p className="muted">Read from the live worker environment. Timing / dry-run changes are a deploy, not a dashboard edit.</p>
+      <p className="muted">
+        Settings below can be changed here and take effect on the next event — no deploy.
+        Anything showing <strong>dashboard</strong> is overriding what was deployed.
+      </p>
+      <SettingsEditor />
       <div className="panel">
         <table>
           <tbody>
