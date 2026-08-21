@@ -7,6 +7,7 @@ import type {
   LedgerRow,
   Mappings,
   OperatorSetting,
+  ReadOnlyRule,
   Overview,
   PayoutMatches,
   Reconciliation,
@@ -694,7 +695,7 @@ function BankPayoutPanel({
  * Clearing a field removes the override and reverts to the deployed value —
  * which is why the deployed value is always shown next to the input.
  */
-function SettingsEditor(): ReactNode {
+function SettingsEditor({ readOnly }: { readOnly: readonly ReadOnlyRule[] }): ReactNode {
   const { data, error, reload } = useLoad<{ settings: OperatorSetting[] }>(
     () => api('/admin/settings'),
     [],
@@ -754,6 +755,20 @@ function SettingsEditor(): ReactNode {
               </td>
             </tr>
           ))}
+          <tr>
+            <td colSpan={4} className="muted">
+              Set at deploy time — not editable here.
+            </td>
+          </tr>
+          {readOnly.map((r) => (
+            <tr key={r.label}>
+              <td>{r.label}</td>
+              <td className="mono" colSpan={2}>{r.value}</td>
+              <td>
+                <span className="pill">deploy</span>
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
       <p>
@@ -794,60 +809,30 @@ function RulesPage(): ReactNode {
         Settings below can be changed here and take effect on the next event — no deploy.
         Anything showing <strong>dashboard</strong> is overriding what was deployed.
       </p>
-      <SettingsEditor />
-      <div className="panel">
-        <table>
-          <tbody>
-            <tr>
-              <td>Dry run</td>
-              <td>
-                <span className={`pill ${data.dryRun ? 'warn' : 'ok'}`}>{String(data.dryRun)}</span>
-              </td>
-            </tr>
-            <tr>
-              <td>Amount derivation</td>
-              <td className="mono">{data.amountDerivation}</td>
-            </tr>
-            <tr>
-              <td>Invoice status rule</td>
-              <td className="mono">{data.invoiceStatusRule}</td>
-            </tr>
-            <tr>
-              <td>JE timing</td>
-              <td className="mono">{data.jeTiming ?? '(unset)'}</td>
-            </tr>
-            <tr>
-              <td>Demo default item</td>
-              <td className="mono">{data.demoDefaultItemCode || '(none — unmapped items fail)'}</td>
-            </tr>
-            <tr>
-              <td>Monday window batch</td>
-              <td>{data.batchScheduleEnabled ? 'enabled' : 'disabled'}</td>
-            </tr>
-            <tr>
-              <td>Excluded AR customer</td>
-              <td className="mono">cus_IH9PQvVo0O2Gjq (cash-application dummy — included in activity)</td>
-            </tr>
-            <tr>
-              <td>Activity accounts</td>
-              <td className="mono">
-                wallet {data.tenant.stripeBalanceAccount ?? '10022'} · fees {data.tenant.feeAccount ?? '67010'}
-                {data.tenant.balanceContraAccount !== undefined && data.tenant.balanceContraAccount !== ''
-                  ? ` · contra ${data.tenant.balanceContraAccount}`
-                  : ' · contra unset (balance control stores residual only)'}
-              </td>
-            </tr>
-            <tr>
-              <td>Bank cash</td>
-              <td className="mono">
-                {data.tenant.bankAccount !== undefined && data.tenant.bankAccount !== ''
-                  ? `${data.tenant.bankAccount} (Dr on matched payout)`
-                  : 'unset — match still runs, no 10000 JE'}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <SettingsEditor
+        readOnly={[
+          { label: 'Monday window batch', value: data.batchScheduleEnabled ? 'enabled' : 'disabled' },
+          {
+            label: 'Excluded AR customer',
+            value: 'cus_IH9PQvVo0O2Gjq (cash-application dummy — included in activity)',
+          },
+          {
+            label: 'Activity accounts',
+            value:
+              `wallet ${data.tenant.stripeBalanceAccount ?? '10022'} · fees ${data.tenant.feeAccount ?? '67010'}` +
+              (data.tenant.balanceContraAccount !== undefined && data.tenant.balanceContraAccount !== ''
+                ? ` · contra ${data.tenant.balanceContraAccount}`
+                : ' · contra unset (balance control stores residual only)'),
+          },
+          {
+            label: 'Bank cash',
+            value:
+              data.tenant.bankAccount !== undefined && data.tenant.bankAccount !== ''
+                ? `${data.tenant.bankAccount} (Dr on matched payout)`
+                : 'unset — match still runs, no 10000 JE',
+          },
+        ]}
+      />
       <div className="panel">
         <strong>Queue activity / balance control</strong>
         <p className="muted">

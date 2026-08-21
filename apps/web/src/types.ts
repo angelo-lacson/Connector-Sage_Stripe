@@ -45,6 +45,11 @@ export interface EventRow {
   exception?: string;
 }
 
+export interface ReadOnlyRule {
+  label: string;
+  value: string;
+}
+
 export interface OperatorSetting {
   name: string;
   /** What the worker will use — the override if there is one, else the deploy value. */
