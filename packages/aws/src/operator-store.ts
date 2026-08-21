@@ -26,7 +26,22 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import type { StripeInvoice } from '@stripe-sage/core';
 
-export type OperatorExceptionKind = 'charge_failed' | 'unmapped_item';
+/**
+ * Why an invoice needs a person.
+ *
+ * `voided` / `uncollectible` are terminal states that arrive *after* the
+ * receivable is already in Sage — under `on_finalized` the invoice posts at
+ * finalize, so the status rule that keeps voided invoices out of the initial
+ * post cannot help. Neither is acted on automatically: reversing is a workflow
+ * operation with a closed-period rule finance has not given us, and a write-off
+ * needs a bad-debt account nobody has named. They are distinct — a void cancels
+ * the receivable, uncollectible keeps it and writes it off.
+ */
+export type OperatorExceptionKind =
+  | 'charge_failed'
+  | 'unmapped_item'
+  | 'voided'
+  | 'uncollectible';
 
 export interface OperatorEventRow {
   readonly windowId: string;

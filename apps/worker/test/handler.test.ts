@@ -777,3 +777,49 @@ describe('worker — where cash lands on payment', () => {
     expect(outcome.subledger).toBeDefined();
   });
 });
+
+describe('worker — invoices that die after they reach Sage', () => {
+  const SUB = { ...BASE_CONFIG, AR_POSTING_MODE: 'subledger', DRY_RUN: 'true',
+                CONFIG_TABLE_NAME: 'config' };
+
+  it('flags a voided invoice instead of dropping it', async () => {
+    // Before this, `invoice.voided` was not a recognised event: the ingress
+    // classified it `ignored` and the worker never saw it. Under on_finalized
+    // the receivable is already in Sage by then, so silence was the worst
+    // possible behaviour — the invoice stays on the aging forever.
+    __setSecretCache(SUB);
+
+    const outcome = (await handler({
+      mode: 'stripe-event', eventId: 'evt_v', eventType: 'invoice.voided',
+      objectId: 'in_void', object: { id: 'in_void', customer: 'cus_x' },
+    })) as { exception?: string; posted?: boolean };
+
+    expect(outcome.exception).toBe('voided');
+    expect(outcome.posted).toBe(false);
+    expect(exceptions['in_void']).toBe('voided');
+  });
+
+  it('flags an uncollectible invoice as its own kind, not as a void', async () => {
+    // A void cancels the receivable. Uncollectible keeps it and writes it off
+    // as bad debt — a different entry, needing an account nobody has named.
+    __setSecretCache(SUB);
+
+    const outcome = (await handler({
+      mode: 'stripe-event', eventId: 'evt_u', eventType: 'invoice.marked_uncollectible',
+      objectId: 'in_bad', object: { id: 'in_bad', customer: 'cus_x' },
+    })) as { exception?: string };
+
+    expect(outcome.exception).toBe('uncollectible');
+    expect(exceptions['in_bad']).toBe('uncollectible');
+  });
+
+  it('posts nothing to Sage for either — they are flagged, not acted on', async () => {
+    __setSecretCache(SUB);
+    ledgerCalls.length = 0;
+
+    await handler({ mode: 'stripe-event', eventId: 'evt_v2', eventType: 'invoice.voided',
+                    objectId: 'in_void2', object: { id: 'in_void2', customer: 'cus_x' } });
+
+    expect(ledgerCalls.filter((c) => c.startsWith('claim:'))).toEqual([]);
+  });
+});

@@ -249,6 +249,28 @@ async function recordStripeEvent(
   const relatedInvoiceId = invoiceIdFromStripeObject(message.eventType, message.objectId, message.object);
   const ops = operatorStore(bag);
 
+  // A void or write-off on an invoice we have already replicated. Flagged, not
+  // acted on: reversing in Sage is a workflow operation with a closed-period
+  // rule nobody has given us, and a write-off needs a bad-debt account that is
+  // not named anywhere. Surfacing beats guessing, and beats dropping silently.
+  if (message.eventType === 'invoice.voided' || message.eventType === 'invoice.marked_uncollectible') {
+    const kind = message.eventType === 'invoice.voided' ? 'voided' : 'uncollectible';
+    if (relatedInvoiceId !== undefined) await ops?.setException(relatedInvoiceId, kind);
+    const sageInvoiceKey = await replicatedSageInvoiceKey(postingLedger(bag), message.objectId);
+    log.warn('invoice_terminal_state_needs_review', {
+      eventType: message.eventType,
+      objectId: message.objectId,
+      sageInvoiceKey: sageInvoiceKey ?? '(not replicated)',
+      note: sageInvoiceKey === undefined
+        ? 'never reached Sage — nothing to undo'
+        : 'Sage invoice exists and still carries the receivable',
+    });
+    return {
+      recorded: true, posted: false, windowId, objectId: message.objectId,
+      exception: kind, sageInvoiceKey, isNew,
+    };
+  }
+
   if (message.eventType === 'charge.failed' || message.eventType === 'invoice.payment_failed') {
     if (relatedInvoiceId !== undefined) await ops?.setException(relatedInvoiceId, 'charge_failed');
     log.info('charge_failed_flagged', {
@@ -404,7 +426,17 @@ function invoiceIdFromStripeObject(
   objectId: string,
   object: Record<string, unknown>,
 ): string | undefined {
-  if (eventType === 'invoice.paid' || eventType === 'invoice.payment_failed') {
+  // On these the event object *is* the invoice, so the id is the object id.
+  // Everything else (charges, payouts) carries the invoice as a nested ref.
+  // Omitting the terminal states here meant a void was recorded but never
+  // flagged, because the lookup fell through to a `object.invoice` that an
+  // invoice object does not have.
+  if (
+    eventType === 'invoice.paid' ||
+    eventType === 'invoice.payment_failed' ||
+    eventType === 'invoice.voided' ||
+    eventType === 'invoice.marked_uncollectible'
+  ) {
     return objectId.startsWith('in_') ? objectId : undefined;
   }
   const raw = object['invoice'];

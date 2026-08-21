@@ -321,16 +321,10 @@ function EventsPage(): ReactNode {
                       <span className="pill warn">skipped</span>
                     </>
                   ) : null}
-                  {row.exception === 'charge_failed' ? (
+                  {row.exception !== undefined && row.exception !== '' ? (
                     <>
                       {' '}
-                      <span className="pill bad">charge_failed</span>
-                    </>
-                  ) : null}
-                  {row.exception === 'unmapped_item' ? (
-                    <>
-                      {' '}
-                      <span className="pill bad">unmapped_item</span>
+                      <span className="pill bad">{row.exception}</span>
                     </>
                   ) : null}
                 </td>

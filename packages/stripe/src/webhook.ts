@@ -106,6 +106,15 @@ export const RECORDED_STRIPE_EVENT_TYPES = [
   'charge.refunded',
   'charge.failed',
   'invoice.payment_failed',
+  // Terminal states that arrive *after* the invoice is already in Sage.
+  // Under `on_finalized` the receivable posts at finalize, so the status rule
+  // that keeps voided invoices out of the initial post cannot help here — by
+  // the time either of these fires, the Sage invoice exists. Recorded so they
+  // surface for an operator; neither posts anything until finance rules on the
+  // treatment. They are not the same event: a void cancels the receivable,
+  // while uncollectible keeps it and writes it off as bad debt.
+  'invoice.voided',
+  'invoice.marked_uncollectible',
   'payout.paid',
   'customer.created',
   'customer.updated',
