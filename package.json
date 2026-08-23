@@ -27,7 +27,8 @@
     "smoke:arinvoice": "tsx scripts/smoke-ar-invoice.ts",
     "autohub:pull": "tsx scripts/pull-autohub-stripe.ts",
     "autohub:summary": "tsx scripts/autohub-summary.ts",
-    "autohub:itemmap": "tsx scripts/derive-item-map.ts"
+    "autohub:itemmap": "tsx scripts/derive-item-map.ts",
+    "autohub:replay": "tsx scripts/replay-autohub.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-dynamodb": "^3.1103.0",
