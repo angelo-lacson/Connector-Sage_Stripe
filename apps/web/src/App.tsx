@@ -712,10 +712,13 @@ function SettingsEditor({ readOnly }: { readOnly: readonly ReadOnlyRule[] }): Re
 
   const save = (): void => {
     setBusy(true);
+    // Send an explicit '' to clear an override rather than omitting it. The
+    // API merges, so omission no longer means "remove" — and relying on it to
+    // would make a partial save destructive.
     const entries: Record<string, string> = {};
     for (const s of data.settings) {
       const v = valueOf(s);
-      if (v !== s.deployed) entries[s.name] = v;
+      entries[s.name] = v === s.deployed ? '' : v;
     }
     void api('/admin/settings', { method: 'PUT', body: JSON.stringify({ entries }) })
       .then(() => {
