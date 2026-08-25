@@ -112,14 +112,20 @@ export async function runArBatch(
   }
 
   // 4. Build and post; the ledger must end consistent with what Intacct saw.
-  const lines = buildArInvoiceJournal(toPost, {
-    postingDate: window.postingDate,
-    description: window.description,
-    tenant: deps.tenant,
-  });
-
+  //
+  // The build is inside the try deliberately. It throws on data it refuses to
+  // post — a discount exceeding its line, for instance — and it sits *after*
+  // the claim, so leaving it outside held the claim for ever. A held claim is
+  // worse than a failure: the line reads as `alreadyPending`, so no retry will
+  // ever pick it up again.
+  let lines: readonly JournalLine[];
   let result: PostResult;
   try {
+    lines = buildArInvoiceJournal(toPost, {
+      postingDate: window.postingDate,
+      description: window.description,
+      tenant: deps.tenant,
+    });
     result = await deps.poster.post(lines);
   } catch (error) {
     await deps.ledger.release(claim.claimed);

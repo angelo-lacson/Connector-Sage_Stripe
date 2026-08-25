@@ -117,20 +117,26 @@ export async function runArSubledgerInvoice(
     return { ...base, reason: 'already-pending' };
   }
 
-  const draft = buildArSubledgerInvoice(inputs, {
-    tenant: deps.tenant,
-    dueDate: dueDateOf(invoice, inputs[0]!.invoiceDate, deps),
-    description: `Stripe invoice ${invoice.id}`,
-    ...(deps.useStripeInvoiceNumber === true && present(invoice.number)
-      ? { invoiceNumber: invoice.number }
-      : {}),
-    ...(deps.revenueAccount !== undefined ? { revenueAccount: deps.revenueAccount } : {}),
-    ...(deps.discountAccount !== undefined ? { discountAccount: deps.discountAccount } : {}),
-  });
-  const totalCents = draft.lines.reduce((sum, line) => sum + line.amountCents, 0);
-
+  // Build and post inside one try. The build throws on data it refuses to post
+  // — a line discounted below zero — and it runs *after* the claim, so leaving
+  // it outside held the claim for ever. A held claim is worse than a failure:
+  // the invoice reads as `already-pending`, so nothing retries it. Seven of
+  // AutoHub's June/July invoices take this path.
+  let draft: ArSubledgerInvoiceDraft;
+  let totalCents: number;
   let result: ArSubledgerCreateResult;
   try {
+    draft = buildArSubledgerInvoice(inputs, {
+      tenant: deps.tenant,
+      dueDate: dueDateOf(invoice, inputs[0]!.invoiceDate, deps),
+      description: `Stripe invoice ${invoice.id}`,
+      ...(deps.useStripeInvoiceNumber === true && present(invoice.number)
+        ? { invoiceNumber: invoice.number }
+        : {}),
+      ...(deps.revenueAccount !== undefined ? { revenueAccount: deps.revenueAccount } : {}),
+      ...(deps.discountAccount !== undefined ? { discountAccount: deps.discountAccount } : {}),
+    });
+    totalCents = draft.lines.reduce((sum, line) => sum + line.amountCents, 0);
     result = await deps.poster.create(draft);
   } catch (error) {
     await deps.ledger.release(claim.claimed);

@@ -41,6 +41,12 @@ import type { StripeInvoice } from '@stripe-sage/core';
 export type OperatorExceptionKind =
   | 'charge_failed'
   | 'unmapped_item'
+  /**
+   * The invoice cannot be posted as it stands — inconsistent totals, or a net
+   * below zero. Distinct from `unmapped_item`, which is fixed by adding a
+   * mapping; this one needs somebody to look at the invoice itself.
+   */
+  | 'cannot_post'
   | 'voided'
   | 'uncollectible';
 

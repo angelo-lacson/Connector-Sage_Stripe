@@ -255,6 +255,59 @@ describe('worker — closing a batch window', () => {
     expect(ledgerCalls).toEqual([]);
   });
 
+  // Both cases occur in AutoHub's real June/July data: 7 invoices whose
+  // discount exceeds the line, and 2 whose subtotal already has the discount
+  // applied. Rethrowing walked them to the DLQ, where nothing surfaces them —
+  // and a discrepancy that fails the message is the one kind a reconciliation
+  // report can never show.
+  it('surfaces an invoice whose totals disagree, instead of failing to the DLQ', async () => {
+    __setSecretCache({ ...BASE_CONFIG, CONFIG_TABLE_NAME: 'config' });
+    const bad = { ...invoice('in_bad'), subtotal: 80000, total: 80000 };
+    const result = (await handler({
+      Records: [
+        {
+          messageId: 'm1',
+          body: JSON.stringify({
+            mode: 'invoice', eventId: 'evt_bad', invoiceId: 'in_bad',
+            windowId: '2025-12-W5', invoice: bad,
+          }),
+        },
+      ],
+    })) as { batchItemFailures: unknown[] };
+
+    // No batch item failure means SQS will not retry it into the DLQ.
+    expect(result.batchItemFailures).toEqual([]);
+    expect(exceptions).toEqual({ in_bad: 'cannot_post' });
+    expect(ledgerCalls).toEqual([]);
+  });
+
+  // `gross` derivation, which is AutoHub's — under `net` the discount is added
+  // to the line rather than taken off it, so this shape cannot arise there.
+  it('surfaces a line discounted below zero rather than posting a negative receivable', async () => {
+    __setSecretCache({ ...BASE_CONFIG, AMOUNT_DERIVATION: 'gross', CONFIG_TABLE_NAME: 'config' });
+    const credit = invoice('in_credit');
+    credit.lines.data[0]!.discount_amounts = [{ amount: 200000 }];
+    const result = (await handler({
+      Records: [
+        {
+          messageId: 'm1',
+          body: JSON.stringify({
+            mode: 'invoice', eventId: 'evt_credit', invoiceId: 'in_credit',
+            windowId: '2025-12-W5', invoice: credit,
+          }),
+        },
+      ],
+    })) as { batchItemFailures: unknown[] };
+
+    expect(result.batchItemFailures).toEqual([]);
+    expect(exceptions).toEqual({ in_credit: 'cannot_post' });
+    // This one fails *after* the claim, unlike an unmapped item which fails
+    // before it — so the claim must come back, or the key would stay pending
+    // with nothing left to retry it.
+    expect(ledgerCalls.some((c) => c.startsWith('release'))).toBe(true);
+    expect(ledgerCalls.some((c) => c.startsWith('post'))).toBe(false);
+  });
+
   it('rejects an invoice from a different window rather than posting it into this one', async () => {
     windowEvents = [{ invoice: invoice('in_jan', Date.UTC(2026, 0, 5, 12) / 1000) }];
     await expect(handler({ mode: 'batch', windowId: '2025-12-W5' })).rejects.toMatchObject({

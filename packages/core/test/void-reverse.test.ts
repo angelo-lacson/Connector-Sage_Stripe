@@ -93,3 +93,51 @@ describe('void → reverse', () => {
     expect(record?.windowId).toBe(VOID_REVERSE_WINDOW);
   });
 });
+
+// ── the claim-leak the exception work uncovered ───────────────────────────
+import { runArSubledgerInvoice } from '../src/orchestrate/ar-subledger.js';
+import { amountIsGross, invoiceDateOfUtc, postEveryStatus } from '../src/normalize/stripe-invoice.js';
+import { ERO_AUTOHUB_PROFILE } from '../src/types.js';
+
+describe('a build failure must not strand its ledger claim', () => {
+  // The build runs after the claim. Leaving it outside the try held the key
+  // for ever, and a held key reads as `already-pending` — so nothing would
+  // ever retry that invoice, silently.
+  it('releases the claim when a line is discounted below zero', async () => {
+    const ledger = new InMemoryPostingLedger();
+    const invoice = {
+      id: 'in_negative',
+      customer: 'cus_1',
+      status: 'open',
+      created: Date.UTC(2026, 6, 1, 12) / 1000,
+      currency: 'usd',
+      lines: {
+        data: [{
+          id: 'il_1',
+          amount: 95_000,
+          currency: 'usd',
+          discount_amounts: [{ amount: 200_000 }],
+          price: { id: 'price_1', product: 'prod_1' },
+        }],
+      },
+    };
+
+    await expect(
+      runArSubledgerInvoice(invoice as never, {
+        normalize: {
+          itemMap: new Map([['prod_1', 'PR-007']]),
+          amountDerivation: amountIsGross,
+          invoiceDateOf: invoiceDateOfUtc,
+          invoiceStatusRule: postEveryStatus,
+        },
+        tenant: ERO_AUTOHUB_PROFILE,
+        ledger,
+        poster: { create: async () => { throw new Error('should never be reached'); } },
+      }),
+    ).rejects.toThrow(/net -105000 is negative — a credit belongs on a credit memo/);
+
+    // Released, not left pending — so a corrected invoice can post later.
+    const record = await ledger.get(postingKey('SAGE-ARINV', 'in_negative', 'invoice'));
+    expect(record).toBeUndefined();
+  });
+});

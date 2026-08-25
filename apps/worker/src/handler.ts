@@ -33,6 +33,7 @@
 
 import {
   invoiceDateOfUtc,
+  JeBuildError,
   NormalizeError,
   postsArOnInvoiceFinalized,
   postsArOnInvoicePaid,
@@ -395,6 +396,32 @@ async function postArInvoice(
       await operatorStore(bag)?.setException(invoice.id, 'unmapped_item');
       log.warn('unmapped_item_flagged', { invoiceId: invoice.id, windowId, message: error.message });
       return { recorded: true, posted: false, exception: 'unmapped_item', invoiceId: invoice.id };
+    }
+
+    // Every other way the invoice fails to *build* is a data problem, not a
+    // transient one — retrying cannot fix an invoice whose totals disagree, so
+    // rethrowing only walked it to the DLQ, where nobody looks. Two real cases
+    // in AutoHub's June/July: 7 invoices whose discount exceeds the line, and
+    // 2 whose subtotal already has the discount applied (one subscription,
+    // every month since December). Both vanished silently.
+    //
+    // Mohit's requirement 10 asks for a reconciliation report that surfaces
+    // discrepancies. A discrepancy that fails the message is the one kind the
+    // report could never show.
+    const buildFailure: NormalizeError | JeBuildError | undefined =
+      error instanceof NormalizeError || error instanceof JeBuildError ? error : undefined;
+    if (buildFailure !== undefined) {
+      await operatorStore(bag)?.setException(invoice.id, 'cannot_post');
+      log.warn('invoice_cannot_post', {
+        invoiceId: invoice.id,
+        windowId,
+        code: buildFailure.code,
+        message: buildFailure.message,
+      });
+      return {
+        recorded: true, posted: false, exception: 'cannot_post',
+        invoiceId: invoice.id, code: buildFailure.code, reason: buildFailure.message,
+      };
     }
     throw error;
   }
