@@ -138,6 +138,18 @@ Parameters:
       the payout entry (Dr 10000 / Cr 10022) is what moves it to the bank —
       otherwise the bank is booked twice.
 
+  ArSubledgerDiscountAccount:
+    Type: String
+    Default: ''
+    Description: >-
+      GL account discounts post to, as their own negative invoice lines. Empty
+      keeps them netted into the revenue line, which is today's behaviour.
+      Mohit asked for the split on 25 Aug 2026; nobody has named the account
+      yet, so it stays empty. Gating on the account rather than a separate flag
+      means there is no way to configure half of this — and discounts are 26%
+      of AutoHub's gross, so a wrong account would misstate a quarter of the
+      revenue detail while still balancing.
+
   ArSubledgerUseStripeNumber:
     Type: String
     AllowedValues: ['true', 'false']
@@ -418,6 +430,7 @@ Resources:
           AR_SUBLEDGER_DUE_DAYS: !Ref ArSubledgerDueDays
           AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
           AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
+          AR_SUBLEDGER_DISCOUNT_ACCOUNT: !Ref ArSubledgerDiscountAccount
           AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
@@ -489,6 +502,7 @@ Resources:
           AR_SUBLEDGER_DUE_DAYS: !Ref ArSubledgerDueDays
           AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
           AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
+          AR_SUBLEDGER_DISCOUNT_ACCOUNT: !Ref ArSubledgerDiscountAccount
           AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal

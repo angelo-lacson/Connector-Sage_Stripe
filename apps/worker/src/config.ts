@@ -45,6 +45,7 @@ export const EDITABLE_SETTINGS = [
   'JE_TIMING',
   'AR_SUBLEDGER_REVENUE_ACCOUNT',
   'AR_SUBLEDGER_CASH_ACCOUNT',
+  'AR_SUBLEDGER_DISCOUNT_ACCOUNT',
   'AR_SUBLEDGER_DUE_DAYS',
   'AR_SUBLEDGER_USE_STRIPE_NUMBER',
   'INVOICE_STATUS_RULE',
@@ -192,6 +193,21 @@ export function arSubledgerDueDaysFrom(bag: SecretBag): number {
  */
 export function arSubledgerRevenueAccountFrom(bag: SecretBag): string | undefined {
   const raw = pick(bag, 'AR_SUBLEDGER_REVENUE_ACCOUNT', '') ?? '';
+  return raw.trim() === '' ? undefined : raw.trim();
+}
+
+/**
+ * Where a discount posts, per Mohit's 25 Aug scope: *"separate line items …
+ * posted to the appropriate discount GL rather than being netted into the
+ * revenue line."*
+ *
+ * Unset until finance names the account, and that is deliberate — an unset
+ * value keeps today's netted behaviour rather than guessing at an account.
+ * Discounts are 26% of AutoHub's gross, so a wrong account here would misstate
+ * a quarter of the revenue detail while still balancing.
+ */
+export function arSubledgerDiscountAccountFrom(bag: SecretBag): string | undefined {
+  const raw = pick(bag, 'AR_SUBLEDGER_DISCOUNT_ACCOUNT', '') ?? '';
   return raw.trim() === '' ? undefined : raw.trim();
 }
 

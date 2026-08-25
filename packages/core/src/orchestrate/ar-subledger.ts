@@ -67,6 +67,11 @@ export interface ArSubledgerDeps {
   readonly dueDays?: number;
   /** Explicit revenue/deferred account, or undefined to let Intacct derive it. */
   readonly revenueAccount?: string | undefined;
+  /**
+   * Discount GL. Set → discounts post as their own lines against it; unset →
+   * they stay netted into the revenue line. See `buildArSubledgerInvoice`.
+   */
+  readonly discountAccount?: string | undefined;
   /** Pass Stripe's invoice number through to Sage, keeping one sequence. */
   readonly useStripeInvoiceNumber?: boolean;
 }
@@ -120,6 +125,7 @@ export async function runArSubledgerInvoice(
       ? { invoiceNumber: invoice.number }
       : {}),
     ...(deps.revenueAccount !== undefined ? { revenueAccount: deps.revenueAccount } : {}),
+    ...(deps.discountAccount !== undefined ? { discountAccount: deps.discountAccount } : {}),
   });
   const totalCents = draft.lines.reduce((sum, line) => sum + line.amountCents, 0);
 

@@ -80,6 +80,9 @@ async function main(): Promise<void> {
   // Q2 is settled by data, not preference — this flag exists so both answers
   // can be run against a month whose true total is already known.
   const derivationName = at('--derivation') ?? 'net';
+  // Mohit's 25 Aug scope: discounts on their own lines against a discount GL.
+  // Unset keeps the netted presentation, exactly as the worker does.
+  const discountAccount = at('--discount-account');
   const amountDerivation = derivationName === 'gross' ? amountIsGross : amountIsNet;
 
   const itemMap = loadItemMap();
@@ -96,6 +99,7 @@ async function main(): Promise<void> {
   console.log(`  item map entries         ${itemMap.size}`);
   console.log(`  amount derivation        ${derivationName}  (AMOUNT_DERIVATION=${derivationName})`);
   console.log(`  status rule              paid-and-open`);
+  console.log(`  discount presentation    ${discountAccount === undefined ? 'netted into revenue' : `separate lines -> ${discountAccount}`}`);
   console.log();
 
   const drafts: ArSubledgerInvoiceDraft[] = [];
@@ -120,6 +124,7 @@ async function main(): Promise<void> {
           invoiceStatusRule: postPaidAndOpenOnly,
         },
         tenant: ERO_AUTOHUB_PROFILE,
+        ...(discountAccount !== undefined ? { discountAccount } : {}),
         // Fresh per run: a dry run releases its claims, so nothing persists.
         ledger: new InMemoryPostingLedger(),
         poster: capture,
@@ -146,6 +151,15 @@ async function main(): Promise<void> {
   console.log(`  total (net)            ${money(total)}`);
   console.log(`  → Dr ${ERO_AUTOHUB_PROFILE.arAccount}  ${money(total)}`);
   console.log(`  → Cr 23000  ${money(total)}   (Intacct derives this from the item)`);
+
+  if (discountAccount !== undefined) {
+    const gross = lines.filter((l) => l.kind !== 'discount').reduce((s2, l) => s2 + l.amountCents, 0);
+    const disc = lines.filter((l) => l.kind === 'discount').reduce((s2, l) => s2 - l.amountCents, 0);
+    console.log(`\n  presented as:`);
+    console.log(`    Cr revenue (gross)   ${money(gross)}`);
+    console.log(`    Dr ${discountAccount} (discount)  ${money(disc)}`);
+    console.log(`    Dr 11001 (net)       ${money(gross - disc)}`);
+  }
 
   const byItem = new Map<string, { n: number; cents: number }>();
   for (const l of lines) {

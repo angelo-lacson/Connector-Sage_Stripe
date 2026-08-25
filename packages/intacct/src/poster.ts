@@ -60,7 +60,9 @@ export function asArSubledgerPoster(client: IntacctClient): ArSubledgerPoster {
           customerId: draft.customerId,
           amountCents: line.amountCents,
           description: line.description,
-          glAccountNo: draft.revenueAccount,
+          // A discount line names its own account; a revenue line falls back
+          // to the draft's, or to whatever the item's posting setup derives.
+          glAccountNo: line.glAccount ?? draft.revenueAccount,
         })),
       });
 
