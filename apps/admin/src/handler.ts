@@ -492,7 +492,7 @@ async function handleApi(
 
   if (method === 'PUT' && rest === '/settings') {
     const body = parseBody(event) as { entries?: unknown };
-    const entries = asStringMap(body.entries);
+    const entries = asStringMap(body.entries, true);
     if (entries === undefined) return json(400, { error: 'Body must be { entries: { NAME: "value" } }' });
 
     // Validate before storing. A value the worker would choke on is refused
@@ -501,6 +501,10 @@ async function handleApi(
       if (!isEditableSetting(name)) {
         return json(400, { error: `${name} is not an editable setting` });
       }
+      // '' means "clear this override", not "set it to empty" — so there is
+      // nothing to validate. Validating it rejected the clear and left the old
+      // value in place, which looks like a save that silently did nothing.
+      if (value === '') continue;
       try {
         validateSetting(name, value);
       } catch (error) {
@@ -508,8 +512,20 @@ async function handleApi(
       }
     }
 
+    // Merge, never replace. A PUT naming one setting must not discard the
+    // others: sending {AMOUNT_DERIVATION} once silently reverted DRY_RUN from
+    // an operator's `false` back to the deploy default, which is precisely the
+    // setting that decides whether the next event writes to a real ledger.
+    //
+    // An empty value clears an override explicitly, so reverting to the
+    // deployed value stays possible without relying on omission to mean it.
     const before = (await ops.getSettings()) ?? {};
-    await ops.putSettings(entries);
+    const merged: Record<string, string> = { ...before };
+    for (const [name, value] of Object.entries(entries)) {
+      if (value === '') delete merged[name];
+      else merged[name] = value;
+    }
+    await ops.putSettings(merged);
     // Deliberately loud: DRY_RUN is in this set, and a change to it decides
     // whether the next event writes to a real ledger.
     log.warn('dashboard_settings_updated', {
@@ -517,7 +533,7 @@ async function handleApi(
       after: entries,
       changed: Object.keys(entries).filter((k) => before[k] !== entries[k]),
     });
-    return json(200, { ok: true, settings: entries });
+    return json(200, { ok: true, settings: merged });
   }
 
   if (method === 'GET' && rest === '/mappings') {
@@ -705,13 +721,18 @@ async function queueDepth(bag: SecretBag): Promise<{ queue: number; dlq: number 
   }
 }
 
-function asStringMap(raw: unknown): Record<string, string> | undefined {
+/**
+ * `keepEmpty` matters for settings, where '' means "clear this override" and
+ * dropping it turned a clear into a silent no-op. For the mapping endpoints an
+ * empty value is just a blank cell, so they keep the filtering.
+ */
+function asStringMap(raw: unknown, keepEmpty = false): Record<string, string> | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const k = key.trim();
     const v = String(value).trim();
-    if (k === '' || v === '') continue;
+    if (k === '' || (v === '' && !keepEmpty)) continue;
     out[k] = v;
   }
   return out;

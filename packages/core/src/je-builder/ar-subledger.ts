@@ -28,23 +28,54 @@
  * sub-ledger record and the aging. Worth saying out loud to finance, because
  * "we are changing how AR posts" otherwise sounds like the numbers move.
  *
- * Line amount here is therefore **net** — what the customer actually owes, and
- * what Stripe actually billed. The discount is not re-presented as its own
- * line: Intacct's invoice-level discount fields are unverified on this tenant,
- * and inventing a shape would be exactly the kind of balanced-but-wrong entry
- * the parity gate exists to prevent.
+ * **Discount presentation is a choice, driven by `discountAccount`.**
+ *
+ *     unset  → one line per Stripe line, at net. The original behaviour.
+ *     set    → two lines: revenue at gross, and a negative discount line
+ *              against the named account.
+ *
+ *              Dr AR           net
+ *              Dr discount     discount
+ *                Cr revenue    gross
+ *
+ * Mohit asked for the second on 25 Aug 2026: *"Discounts should be mapped as
+ * separate line items on the invoice and posted to the appropriate discount GL
+ * rather than being netted into the revenue line."* It restores the
+ * gross-and-discount presentation the old journal had, which matters here —
+ * discounts are **26% of AutoHub's gross**, $1.25M across June and July, so
+ * netting them hides a quarter of the revenue story.
+ *
+ * The behaviour is gated on the account rather than a separate flag, because
+ * the account is the thing nobody has named yet. No account, no split — there
+ * is no way to configure half of this and get a balanced-but-wrong entry.
+ *
+ * **The net position is identical either way.** Splitting changes presentation
+ * and the P&L detail, never what the customer owes.
  */
 
 import { JeBuildError, type ArInvoiceLineInput, type TenantProfile } from '../types.js';
+
+/** Which half of a split line this is. `revenue` when nothing is split. */
+export type ArSubledgerLineKind = 'revenue' | 'discount';
 
 export interface ArSubledgerLine {
   readonly stripeLineId: string;
   /** Sage item (`PR-xxx`). Empty when the tenant posts amount-only lines. */
   readonly itemCode: string;
-  /** Integer cents, net of discount. Never negative. */
+  /**
+   * Integer cents. Positive on a revenue line. **Negative on a discount line**,
+   * which is what makes Intacct debit the discount account instead of
+   * crediting revenue.
+   */
   readonly amountCents: number;
   /** Line memo — the UTC invoice date, matching the journal's `MEMO`. */
   readonly description: string;
+  readonly kind: ArSubledgerLineKind;
+  /**
+   * Account for this line. Set on discount lines only; revenue lines leave it
+   * to the draft-level `revenueAccount`, or to the item's own posting setup.
+   */
+  readonly glAccount?: string | undefined;
 }
 
 export interface ArSubledgerInvoiceDraft {
@@ -81,6 +112,11 @@ export interface ArSubledgerContext {
   readonly description: string;
   readonly invoiceNumber?: string | undefined;
   readonly revenueAccount?: string | undefined;
+  /**
+   * Discount GL. Set → discounts become their own negative lines against this
+   * account. Unset → they stay netted into the revenue line.
+   */
+  readonly discountAccount?: string | undefined;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,7 +141,9 @@ export function buildArSubledgerInvoice(
     throw new JeBuildError('JE_INVALID_AMOUNT', `dueDate ${JSON.stringify(ctx.dueDate)} is not ISO YYYY-MM-DD`);
   }
 
-  const lines = inputs.map((input) => {
+  const splitDiscounts = ctx.discountAccount !== undefined && ctx.discountAccount !== '';
+
+  const lines = inputs.flatMap((input): ArSubledgerLine[] => {
     const where = `${input.stripeInvoiceId}/${input.stripeLineId}`;
 
     // One Stripe invoice becomes one Sage invoice. Mixed sources would produce
@@ -129,20 +167,52 @@ export function buildArSubledgerInvoice(
       );
     }
 
-    const amountCents = input.grossCents - input.discountCents;
-    if (amountCents < 0) {
+    // Checked on the net even when splitting: two lines that sum below zero
+    // are still a credit, and a credit belongs on a credit memo either way.
+    const netCents = input.grossCents - input.discountCents;
+    if (netCents < 0) {
       throw new JeBuildError(
         'JE_INVALID_DISCOUNT',
-        `${where}: net ${String(amountCents)} is negative — a credit belongs on a credit memo, not an AR invoice`,
+        `${where}: net ${String(netCents)} is negative — a credit belongs on a credit memo, not an AR invoice`,
       );
     }
 
-    return {
+    if (!splitDiscounts) {
+      return [
+        {
+          stripeLineId: input.stripeLineId,
+          itemCode: input.itemCode,
+          amountCents: netCents,
+          description: input.invoiceDate,
+          kind: 'revenue',
+        },
+      ];
+    }
+
+    const revenue: ArSubledgerLine = {
       stripeLineId: input.stripeLineId,
       itemCode: input.itemCode,
-      amountCents,
+      amountCents: input.grossCents,
       description: input.invoiceDate,
+      kind: 'revenue',
     };
+    // A zero discount would post an empty line for no reason. Only emit the
+    // second line when there is genuinely something to present.
+    if (input.discountCents === 0) return [revenue];
+
+    return [
+      revenue,
+      {
+        stripeLineId: input.stripeLineId,
+        // No item: a discount is not a sale of anything, and giving it the
+        // revenue item would double the item's units on every discounted line.
+        itemCode: '',
+        amountCents: -input.discountCents,
+        description: input.invoiceDate,
+        kind: 'discount',
+        glAccount: ctx.discountAccount,
+      },
+    ];
   });
 
   if (ctx.dueDate < first.invoiceDate) {
@@ -171,7 +241,27 @@ export function buildArSubledgerInvoice(
   };
 }
 
-/** Invoice total in cents — what Stripe billed, and what Sage should show. */
+/**
+ * Invoice total in cents — what Stripe billed, and what Sage should show.
+ *
+ * Sums every line, so a split draft nets its negative discount lines back to
+ * the same figure an unsplit one produces. That equality is the point, and a
+ * test pins it.
+ */
 export function arSubledgerTotalCents(draft: ArSubledgerInvoiceDraft): number {
   return draft.lines.reduce((sum, line) => sum + line.amountCents, 0);
+}
+
+/** Gross and discount separately — what finance's journal presented. */
+export function arSubledgerGrossAndDiscountCents(draft: ArSubledgerInvoiceDraft): {
+  readonly grossCents: number;
+  readonly discountCents: number;
+} {
+  let grossCents = 0;
+  let discountCents = 0;
+  for (const line of draft.lines) {
+    if (line.kind === 'discount') discountCents -= line.amountCents;
+    else grossCents += line.amountCents;
+  }
+  return { grossCents, discountCents };
 }

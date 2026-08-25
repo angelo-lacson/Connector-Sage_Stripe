@@ -138,6 +138,18 @@ Parameters:
       the payout entry (Dr 10000 / Cr 10022) is what moves it to the bank —
       otherwise the bank is booked twice.
 
+  ArSubledgerDiscountAccount:
+    Type: String
+    Default: ''
+    Description: >-
+      GL account discounts post to, as their own negative invoice lines. Empty
+      keeps them netted into the revenue line, which is today's behaviour.
+      Mohit asked for the split on 25 Aug 2026; nobody has named the account
+      yet, so it stays empty. Gating on the account rather than a separate flag
+      means there is no way to configure half of this — and discounts are 26%
+      of AutoHub's gross, so a wrong account would misstate a quarter of the
+      revenue detail while still balancing.
+
   ArSubledgerUseStripeNumber:
     Type: String
     AllowedValues: ['true', 'false']
@@ -303,6 +315,48 @@ Resources:
         - AttributeName: configKey
           AttributeType: S
 
+  # Landing table for the read-only pull of AutoHub's production Stripe data.
+  #
+  # Unlike the tables above this one is **deliberately deletable**. It holds a
+  # client's real customer names and emails, it is fully reproducible from
+  # Stripe at any time, and nothing posts from it — so being able to remove it
+  # cleanly is a feature, not a risk. Items also carry a TTL so the copy expires
+  # on its own if someone forgets.
+  AutoHubPullTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub stripe-sage-${Stage}-autohub
+      BillingMode: PAY_PER_REQUEST
+      # pk = TYPE#id, sk = META for the object itself or LINE#nnnn for a line,
+      # so an invoice and all of its lines come back in one Query.
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: entity
+          AttributeType: S
+        - AttributeName: createdUtc
+          AttributeType: S
+      GlobalSecondaryIndexes:
+        # "every invoice created in June" without scanning the whole table.
+        - IndexName: entity-created
+          KeySchema:
+            - AttributeName: entity
+              KeyType: HASH
+            - AttributeName: createdUtc
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
   # ---------------------------------------------------------------------------
   # Functions
   # ---------------------------------------------------------------------------
@@ -376,6 +430,7 @@ Resources:
           AR_SUBLEDGER_DUE_DAYS: !Ref ArSubledgerDueDays
           AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
           AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
+          AR_SUBLEDGER_DISCOUNT_ACCOUNT: !Ref ArSubledgerDiscountAccount
           AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
@@ -447,6 +502,7 @@ Resources:
           AR_SUBLEDGER_DUE_DAYS: !Ref ArSubledgerDueDays
           AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
           AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
+          AR_SUBLEDGER_DISCOUNT_ACCOUNT: !Ref ArSubledgerDiscountAccount
           AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal

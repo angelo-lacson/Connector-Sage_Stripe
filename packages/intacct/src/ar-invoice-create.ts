@@ -61,7 +61,12 @@ export interface ArInvoiceCreateLine {
   readonly itemCode?: string | undefined;
   /** Line dimension. Location is line-level here, unlike the journal header. */
   readonly customerId?: string | undefined;
-  /** Integer cents, positive. Credits belong on a credit memo, not here. */
+  /**
+   * Integer cents. Positive on a revenue line; **negative on a discount line**,
+   * which is how Intacct is told to debit `glAccountNo` rather than credit it.
+   * The invoice as a whole must still be positive — a net credit belongs on a
+   * credit memo, and the core builder refuses one before it reaches here.
+   */
   readonly amountCents: number;
   /** Line memo. Leg A puts the UTC invoice date here, as the journal does. */
   readonly description: string;

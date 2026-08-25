@@ -97,6 +97,7 @@ import {
   arPostingModeFrom,
   arSubledgerCashAccountFrom,
   arSubledgerDueDaysFrom,
+  arSubledgerDiscountAccountFrom,
   arSubledgerRevenueAccountFrom,
   arSubledgerUsesStripeNumberFrom,
   collectionMethodMapFrom,
@@ -397,6 +398,7 @@ async function postArSubledgerInvoice(
     poster: asArSubledgerPoster(intacctClient(bag, dryRun)),
     dueDays: arSubledgerDueDaysFrom(bag),
     revenueAccount: arSubledgerRevenueAccountFrom(bag),
+    discountAccount: arSubledgerDiscountAccountFrom(bag),
     useStripeInvoiceNumber: arSubledgerUsesStripeNumberFrom(bag),
   });
   log.info('ar_subledger_completed', { dryRun, ...outcome });
