@@ -43,6 +43,8 @@ export type JeTemplate =
   | 'SAGE-ARINV'
   | 'SAGE-STRIPE'
   | 'SAGE-CASH'
+  /** Reversal of a replicated invoice or its payment, after a Stripe void. */
+  | 'SAGE-REVERSE'
   | 'GL-ACTIVITY'
   | 'GL-BALANCE'
   | 'GL-BANK';

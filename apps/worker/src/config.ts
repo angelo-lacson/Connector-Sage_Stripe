@@ -46,6 +46,7 @@ export const EDITABLE_SETTINGS = [
   'AR_SUBLEDGER_REVENUE_ACCOUNT',
   'AR_SUBLEDGER_CASH_ACCOUNT',
   'AR_SUBLEDGER_DISCOUNT_ACCOUNT',
+  'VOID_ACTION',
   'AR_SUBLEDGER_DUE_DAYS',
   'AR_SUBLEDGER_USE_STRIPE_NUMBER',
   'INVOICE_STATUS_RULE',
@@ -84,6 +85,7 @@ export function validateSetting(name: string, value: string): void {
       case 'JE_TIMING': jeTimingFrom(probe); break;
       case 'INVOICE_STATUS_RULE': statusRuleFrom(probe); break;
       case 'AMOUNT_DERIVATION': amountDerivationFrom(probe); break;
+      case 'VOID_ACTION': voidActionFrom(probe); break;
       case 'AR_SUBLEDGER_DUE_DAYS': arSubledgerDueDaysFrom(probe); break;
       case 'AR_SUBLEDGER_USE_STRIPE_NUMBER':
         if (!['true', 'false'].includes(value.trim().toLowerCase())) {
@@ -206,6 +208,25 @@ export function arSubledgerRevenueAccountFrom(bag: SecretBag): string | undefine
  * Discounts are 26% of AutoHub's gross, so a wrong account here would misstate
  * a quarter of the revenue detail while still balancing.
  */
+/**
+ * What a Stripe void does to the replicated Sage invoice.
+ *
+ *   flag     record it, surface it as an operator exception, post nothing.
+ *   reverse  reverse the payment (if any) and then the invoice.
+ *
+ * Mohit specified `reverse` on 25 Aug 2026, and the tenant permits it — but the
+ * default stays `flag`. Reversing writes an offsetting document to a real
+ * ledger, so switching it on should be somebody's decision on a given day, not
+ * a side effect of deploying.
+ */
+export type VoidAction = 'flag' | 'reverse';
+
+export function voidActionFrom(bag: SecretBag): VoidAction {
+  const raw = (pick(bag, 'VOID_ACTION', 'flag') ?? 'flag').trim();
+  if (raw === 'flag' || raw === 'reverse') return raw;
+  throw new ConfigError(`VOID_ACTION must be "flag" or "reverse", got ${JSON.stringify(raw)}`);
+}
+
 export function arSubledgerDiscountAccountFrom(bag: SecretBag): string | undefined {
   const raw = pick(bag, 'AR_SUBLEDGER_DISCOUNT_ACCOUNT', '') ?? '';
   return raw.trim() === '' ? undefined : raw.trim();

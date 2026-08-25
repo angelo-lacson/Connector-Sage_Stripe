@@ -150,6 +150,19 @@ Parameters:
       of AutoHub's gross, so a wrong account would misstate a quarter of the
       revenue detail while still balancing.
 
+  VoidAction:
+    Type: String
+    Default: flag
+    AllowedValues: [flag, reverse]
+    Description: >-
+      What a Stripe void does to the replicated Sage invoice. `flag` records it
+      as an operator exception and posts nothing; `reverse` reverses the payment
+      (if any) and then the invoice, which is what Mohit specified on 25 Aug
+      2026 — explicitly not a credit note. Defaults to `flag` even though the
+      tenant permits reversal: writing an offsetting document to a real ledger
+      should be somebody's decision on a given day, not a side effect of a
+      deploy.
+
   ArSubledgerUseStripeNumber:
     Type: String
     AllowedValues: ['true', 'false']
@@ -431,6 +444,7 @@ Resources:
           AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
           AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
           AR_SUBLEDGER_DISCOUNT_ACCOUNT: !Ref ArSubledgerDiscountAccount
+          VOID_ACTION: !Ref VoidAction
           AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal
@@ -503,6 +517,7 @@ Resources:
           AR_SUBLEDGER_REVENUE_ACCOUNT: !Ref ArSubledgerRevenueAccount
           AR_SUBLEDGER_CASH_ACCOUNT: !Ref ArSubledgerCashAccount
           AR_SUBLEDGER_DISCOUNT_ACCOUNT: !Ref ArSubledgerDiscountAccount
+          VOID_ACTION: !Ref VoidAction
           AR_SUBLEDGER_USE_STRIPE_NUMBER: !Ref ArSubledgerUseStripeNumber
           TENANT_NAME: !Ref TenantName
           TENANT_JOURNAL: !Ref TenantJournal

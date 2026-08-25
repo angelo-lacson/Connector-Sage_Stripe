@@ -12,6 +12,7 @@ export * from './idempotency/posting-ledger.js';
 export * from './ingest/event-store.js';
 export * from './orchestrate/ar-batch.js';
 export * from './orchestrate/ar-subledger.js';
+export * from './orchestrate/void-reverse.js';
 export * from './orchestrate/sage-to-stripe.js';
 export * from './orchestrate/activity-batch.js';
 export * from './orchestrate/balance-control.js';

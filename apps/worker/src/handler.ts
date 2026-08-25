@@ -36,8 +36,11 @@ import {
   NormalizeError,
   postsArOnInvoiceFinalized,
   postsArOnInvoicePaid,
+  postingKey,
   postsArSubledger,
+  runVoidReverse,
   sageOriginKey,
+  type VoidReverseOutcome,
   replicatedSageInvoiceKey,
   runArSubledgerInvoice,
   matchPayoutsToDeposits,
@@ -95,6 +98,7 @@ import {
   activityExcludedCustomerIdsFrom,
   applyOperatorSettings,
   arPostingModeFrom,
+  voidActionFrom,
   arSubledgerCashAccountFrom,
   arSubledgerDueDaysFrom,
   arSubledgerDiscountAccountFrom,
@@ -260,6 +264,29 @@ async function recordStripeEvent(
     const kind = message.eventType === 'invoice.voided' ? 'voided' : 'uncollectible';
     if (relatedInvoiceId !== undefined) await ops?.setException(relatedInvoiceId, kind);
     const sageInvoiceKey = await replicatedSageInvoiceKey(postingLedger(bag), message.objectId);
+
+    // A void, on a tenant configured to act on one. Uncollectible is
+    // deliberately excluded: it is not a void, it needs a bad-debt account
+    // nobody has named, and in Stripe it can still become paid.
+    if (message.eventType === 'invoice.voided' && voidActionFrom(bag) === 'reverse') {
+      const reversal = await reverseVoidedInvoice(bag, message.objectId, sageInvoiceKey);
+      log.warn('invoice_voided_reversed', {
+        objectId: message.objectId,
+        sageInvoiceKey: sageInvoiceKey ?? '(not replicated)',
+        outcome: reversal,
+      });
+      if (reversal.reversed && relatedInvoiceId !== undefined) {
+        // The exception existed to make a human look. Nothing is outstanding
+        // once the reversal lands, so clear it rather than leaving a queue of
+        // resolved items nobody can distinguish from live ones.
+        await ops?.clearException(relatedInvoiceId);
+      }
+      return {
+        recorded: true, posted: false, windowId, objectId: message.objectId,
+        exception: reversal.reversed ? undefined : kind, sageInvoiceKey, reversal, isNew,
+      };
+    }
+
     log.warn('invoice_terminal_state_needs_review', {
       eventType: message.eventType,
       objectId: message.objectId,
@@ -371,6 +398,37 @@ async function postArInvoice(
     }
     throw error;
   }
+}
+
+/**
+ * Reverse a replicated invoice after a Stripe void, payment first.
+ *
+ * The payment key is read from the same ledger that recorded the cash apply, so
+ * a paid-then-voided invoice unwinds in the order Sage requires without asking
+ * Sage what it knows.
+ */
+async function reverseVoidedInvoice(
+  bag: SecretBag,
+  stripeInvoiceId: string,
+  sageInvoiceKey: string | undefined,
+): Promise<VoidReverseOutcome> {
+  const ledger = postingLedger(bag);
+  const paymentRecord = await ledger.get(postingKey('SAGE-CASH', stripeInvoiceId, 'apply'));
+  const client = intacctClient(bag, isDryRun(bag));
+
+  return runVoidReverse(stripeInvoiceId, {
+    ledger,
+    poster: {
+      reverse: async (what, input) => client.reverse(what, input),
+    },
+    sageInvoiceKey,
+    ...(paymentRecord?.state === 'posted' && paymentRecord.intacctRef !== undefined
+      ? { sagePaymentKey: paymentRecord.intacctRef }
+      : {}),
+    // The date the void happened, not the invoice date — a June invoice voided
+    // in August belongs in August, not in a period finance has closed.
+    dateReversed: invoiceDateOfUtc(Math.floor(Date.now() / 1000)),
+  });
 }
 
 /** Stripe invoice → AR invoice in the Intacct sub-ledger (`subledger` mode). */

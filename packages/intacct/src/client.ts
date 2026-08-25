@@ -11,6 +11,11 @@
  */
 
 import { toJournalEntryPayload, type IntacctJournalEntryPayload, type PayloadOptions } from './payload.js';
+import {
+  toXmlReverseArPaymentFunction,
+  toXmlReverseInvoiceFunction,
+  type ReverseInput,
+} from './xml-reverse.js';
 import type { JournalLine, SageArInvoice } from '@stripe-sage/core';
 import { AR_INVOICE_PATH, arInvoiceLineListPath, arInvoiceListPath, arInvoicePath, parseArInvoice, parseArInvoiceLines, parseArInvoiceList, withParsedLines, type ArInvoiceListQuery } from './ar-invoice.js';
 import {
@@ -160,6 +165,14 @@ function unique(values: readonly string[]): string[] {
 
 const JOURNAL_ENTRY_PATH = '/objects/general-ledger/journal-entry';
 
+export interface ReverseResult {
+  readonly posted: boolean;
+  readonly envelope?: string | undefined;
+  /** RECORDNO of the *reversal* document Sage created, when it returns one. */
+  readonly intacctRef?: string | undefined;
+  readonly response?: string | undefined;
+}
+
 export class IntacctClient {
   constructor(private readonly config: IntacctClientConfig) {}
 
@@ -276,6 +289,54 @@ export class IntacctClient {
       );
     }
     return { posted: true, payload, intacctRef: parsed.recordNo, response: text };
+  }
+
+  /**
+   * Reverse an AR invoice, or the payment applied to one.
+   *
+   * XML only — REST v1 has no way to move `state`. Dry-run returns the
+   * envelope unsent, as every other write on this client does.
+   *
+   * **Order matters when both are needed**: reverse the payment, then the
+   * invoice. Sage refuses to reverse an invoice that still has cash on it, and
+   * the caller owns that sequencing because only it knows whether a payment
+   * exists.
+   */
+  async reverse(
+    what: 'invoice' | 'payment',
+    input: ReverseInput,
+  ): Promise<ReverseResult> {
+    const xmlAuth = this.config.xml;
+    if (xmlAuth === undefined) {
+      throw new Error(
+        `cannot reverse ${what} ${input.recordNo}: no XML gateway configured, and REST v1 cannot change invoice state`,
+      );
+    }
+    const controlId = `reverse-${what}-${input.recordNo}`.slice(0, 64);
+    const fn =
+      what === 'invoice'
+        ? toXmlReverseInvoiceFunction(input, controlId)
+        : toXmlReverseArPaymentFunction(input, controlId);
+    const envelope = wrapXmlRequest(xmlAuth, fn, controlId);
+
+    if (this.config.dryRun === true) return { posted: false, envelope };
+
+    const doFetch = this.config.fetchImpl ?? fetch;
+    const response = await doFetch(xmlAuth.gatewayUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/xml' },
+      body: envelope,
+    });
+    const text = await response.text();
+    const parsed = parseXmlArPaymentResponse(text);
+    if (!response.ok || !parsed.ok) {
+      throw new IntacctHttpError(
+        response.ok ? 422 : response.status,
+        parsed.error ?? text,
+        `reverse_${what === 'invoice' ? 'invoice' : 'arpayment'} key=${input.recordNo} dated ${input.dateReversed}`,
+      );
+    }
+    return { posted: true, envelope, intacctRef: parsed.recordNo, response: text };
   }
 
   /**
