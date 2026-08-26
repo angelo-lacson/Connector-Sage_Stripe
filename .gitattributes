@@ -1,0 +1,4 @@
+# Language statistics should reflect first-party TypeScript source only.
+# Test fixtures are tabular data, not code.
+fixtures/**  linguist-data
+*.csv        linguist-data
